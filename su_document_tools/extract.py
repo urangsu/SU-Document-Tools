@@ -96,12 +96,24 @@ def ocr_engine(config):
     enable_offline_guard()
     try:
         from rapidocr import RapidOCR
+        from rapidocr.utils.typings import EngineType, OCRVersion, ModelType, LangRec
     except ImportError as e:raise ToolError("OCR runtime not installed; use approved offline wheel package.") from e
-    for section in ("Det","Cls","Rec"):
-        params[section+".engine_type"]="onnxruntime"
-        params[section+".ocr_version"]=data.get(section.lower()+"_version","PP-OCRv5")
-    params["Rec.lang_type"]=data.get("language","korean")
-    return RapidOCR(params=params)
+    # RapidOCR 3.10 requires enum values, not strings, for these parameters.
+    # Retain low-confidence candidates for human review rather than dropping them silently.
+    try:
+        for section in ("Det","Cls","Rec"):
+            key=section.lower()
+            version=OCRVersion(data.get(key+"_version","PP-OCRv4" if section=="Cls" else "PP-OCRv5"))
+            params[section+".engine_type"]=EngineType.ONNXRUNTIME
+            params[section+".ocr_version"]=version
+            params[section+".model_type"]=ModelType(data.get(key+"_type","small" if version.value=="PP-OCRv6" else "mobile"))
+        language=data.get("language","korean")
+        params["Rec.lang_type"]=LangRec({"ko":"korean","zh":"ch"}.get(language,language))
+        params["Global.text_score"]=.2
+        params["EngineConfig.onnxruntime.intra_op_num_threads"]=2
+        params["EngineConfig.onnxruntime.inter_op_num_threads"]=1
+        return RapidOCR(params=params)
+    except (ValueError,TypeError) as e:raise ToolError("Invalid local OCR model profile.") from e
 
 def ocr_image(im, engine, page=1, scale=1.0):
     import numpy as np

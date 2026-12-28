@@ -29,7 +29,7 @@ py -3.14 -m venv .venv
 - 이미지 품질·가로/세로 최대 크기, PDF 페이지 선택·회전·압축, ZIP, DOCX 텍스트.
 - 백그라운드 작업 진행 상태, 완료/실패·대기 중 취소. 전역 핫키·Explorer 훅 및 실행 중 강제취소는 아직 없음.
 - 원문 좌표와 첫 페이지 미리보기, 후보 필드/검산/품목 탭, Excel 내보내기.
-- Linux Qt offscreen 실제 앱에서 파일 drop, WEBP 생성 확인, 일반 PDF의 7개 후보값 인식 및 Excel 내보내기까지 검증. Windows 11 실제 화면과 OCR 모델은 별도 검증 필요.
+- Linux Qt offscreen 실제 앱에서 파일 drop, WEBP 생성 확인, 일반 PDF의 7개 후보값 인식 및 Excel 내보내기까지 검증. Windows 11 실제 화면은 별도 검증 필요. OCR 모델 검증은 아래 참고.
 
 Qt 오프라인 wheelhouse에 PySide6-Essentials 6.10.2, shiboken6 및 필요한 패키지를 준비한 경우 위 설치 명령의 프로젝트 지정 `.[qt]` 사용.
 `QT_QPA_PLATFORM=offscreen` (Linux 테스트 전용) 환경변수와 `python -m unittest discover -s tests -v`로 UI 및 코어 테스트 실행. Qt가 없는 환경에서는 UI 테스트만 skip.
@@ -45,13 +45,13 @@ Qt 오프라인 wheelhouse에 PySide6-Essentials 6.10.2, shiboken6 및 필요한
 | 일반 PDF 텍스트/좌표 추출 | 구현; synthetic 2페이지 테스트 |
 | DOCX 문단·표의 텍스트 논리구조 | 구현; synthetic 테이블 테스트. 실제 시각적 페이지/서식 변환 아님 |
 | TXT/좌표 JSON, Excel 내보내기 | 구현; synthetic 테스트 |
-| 세금계산서 형태 후보 검색, 공급가액/세액/합계 검산, 사업자번호 체크, 품목/저신뢰 검토 | 구현(초기 규칙 기반, 자동 승인 없음) |
-| OCR 검색 PDF | 이미지 및 일반 PDF에 보이지 않는 OCR 텍스트층 추가 구현; synthetic ASCII 추출 확인. 비 ASCII는 승인 Unicode TTF 필요. 실제 한글 OCR 및 회전/crop PDF 지원은 추가 검증 필요 |
-| 로컬 RapidOCR 어댑터 | 모델 경로 강제, 파일 누락 시 실패. 실제 모델/추론 미검증 |
+| 세금계산서 형태 후보 검색, 공급가액/세액/합계 검산, 사업자번호 체크, 품목/저신뢰 검토 | 별도 공급자/구매자 역할, 품목 열, 복수 승인번호 페이지 분리, 충돌 보존; 자동 승인 없음 |
+| OCR 검색 PDF | 이미지 및 일반 PDF에 보이지 않는 OCR 텍스트층 추가 구현; synthetic ASCII 추출 확인. 비 ASCII는 승인 Unicode TTF 필요. 한글 OCR은 별도 합성 이미지 확인, 검색 PDF 내 한글 텍스트층 및 회전/crop는 추가 검증 필요 |
+| 로컬 RapidOCR 어댑터 | 모델 경로 강제, 파일 누락 시 실패. RapidOCR 3.10 / PP-OCRv5 한글·중문 프로필 실제 합성 이미지 검증 |
 | Qt 네이티브 UI + Tk fallback, 백그라운드 단일 대기열, 대기 중 취소 | Qt offscreen 실행·렌더·작업 테스트 확인; Windows 실기기 테스트 필요 |
-| DOCX/PDF 고품질 왕복, 글로벌 드래그 도넛/트레이, 문서 다건 검산 | 다음 단계. 아래 상세 설계 참고 |
+| DOCX/PDF 고품질 왕복, 글로벌 드래그 도넛/트레이, 양식 일반화 | 다음 단계. 아래 상세 설계 참고 |
 
-OCR 옵션 예제: `--model-config local/models.json`. 키 `det`, `cls`, `rec`, `dict`에 서로 호환되는 **사내 승인 로컬 파일**을 직접 지정합니다. `language`와 `det_version`/`cls_version`/`rec_version`은 기존 검증된 모델에 맞게 지정합니다. 실제 3.14 런타임 및 모델 조합 검증 후 업무에 쓰세요. OCR 이미지 입력 시 모델 파일이 없으면 중단하며 임의 텍스트를 생성하지 않습니다. 로컬 모델 인식 결과는 원문과 대조하고 사용자가 승인해야 합니다.
+OCR 옵션 예제: `--model-config local/models.json`. 키 `det`, `cls`, `rec`, `dict`에 서로 호환되는 **사내 승인 로컬 파일**을 직접 지정합니다. `language`와 `det_version`/`cls_version`/`rec_version`은 기존 검증된 모델에 맞게 지정합니다. 기본 classifier는 PP-OCRv4, det/rec는 PP-OCRv5; `language`는 `korean` 또는 `ch`(중국어·영문)처럼 승인된 모델과 일치해야 합니다. 실제 3.14 런타임 및 회사 모델 조합 검증 후 업무에 쓰세요. OCR 이미지 입력 시 모델 파일이 없으면 중단하며 임의 텍스트를 생성하지 않습니다. 로컬 모델 인식 결과는 원문과 대조하고 사용자가 승인해야 합니다.
 
 ```text
 python -m su_document_tools.cli image sample.png sample.webp --quality 90
@@ -77,3 +77,9 @@ python -m su_document_tools.cli unzip documents.zip extracted-folder
 - 원격 업로드/자동 업데이트/외부 API/자동 모델 다운로드는 제품 범위 밖. CLI/UI와 OCR 시작 시 Python-level DNS/socket 차단을 적용합니다. 네이티브 확장까지 전부 차단하는 OS 방화벽은 아니므로 승인 패키지 및 조직 네트워크 정책을 별도로 검증합니다.
 
 [개발 및 수용 기준](docs/ARCHITECTURE.md) · [테스트 결과](docs/VALIDATION.md)
+
+## 회계 OCR 검증 업데이트
+
+- [실제 로컬 OCR 합성 문서 검증·모델 프로필](docs/OCR_VALIDATION.md) 참고.
+- Excel에 `후보비교` 탭을 추가해 포맷·신뢰도·좌표를 함께 기록합니다. 복수 승인번호가 감지되면 페이지별로 명시적 번호가 일치하는 것만 그룹화하며, 승인번호가 없거나 복수 후보인 페이지는 별도 검토 대상으로 남깁니다.
+- 합성 입력에서 한국어 ROI 31개 중 28개(공백 무시), 중국어/영문 5개 중 5개가 정확했습니다. 한국어 9개 필드 후보·2개 품목 행을 추출하고 불확실 헤더와 검증번호 불일치를 표시했습니다. 이는 소규모 합성 테스트이며 회사 실데이터 정확도 보장 아님.

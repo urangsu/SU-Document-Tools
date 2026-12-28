@@ -51,18 +51,26 @@ def build_grid(spans):
 def export_workbook(spans,dst,filename):
     if Path(dst).suffix.lower()!=".xlsx":raise ToolError("XLSX output required.")
     result=recognize(spans)
-    fields=result["fields"]
+    docs=result.get("documents",[result])
     wb=Workbook();summary=wb.active;summary.title="요약"
-    append(summary,["원본 파일명","문서 유형(후보)","검토상태","페이지","확인필요"])
-    append(summary,[Path(filename).name,result["type"],result["validation"],len({s.page for s in spans}),len(result["review"])])
-    master=wb.create_sheet("세금계산서");append(master,[*LABELS,"검토상태"])
-    append(master,[*[fields[k].raw if k in fields else "" for k in LABELS],result["validation"]])
-    items=wb.create_sheet("품목");append(items,["승인번호 후보","페이지","품목","수량","단가","공급가액","세액","신뢰도","좌표"])
-    for t in result["items"]:append(items,[fields["approval_no"].raw if "approval_no" in fields else "",t["page"],*t["values"],t["confidence"],str(t["boxes"])])
-    review=wb.create_sheet("확인필요");append(review,["필드","사유","후보값","페이지","좌표","신뢰도","수정값"])
-    for k,reason in result["review"]:
-        f=fields.get(k)
-        append(review,[k,reason,f.raw if f else "",f.page if f else None,str(f.box) if f else "",f.confidence if f else None,""])
+    append(summary,["원본 파일명","문서 유형(후보)","검토상태","페이지","확인필요","문서ID","페이지 목록"])
+    master=wb.create_sheet("세금계산서");append(master,[*LABELS,"검토상태","문서ID","페이지 목록"])
+    items=wb.create_sheet("품목");append(items,["승인번호 후보","페이지","품목","수량","단가","공급가액","세액","신뢰도","좌표","문서ID"])
+    review=wb.create_sheet("확인필요");append(review,["필드","사유","후보값","페이지","좌표","신뢰도","수정값","문서ID"])
+    candidates=wb.create_sheet("후보비교");append(candidates,["문서ID","필드","원본 후보","페이지","좌표","OCR 신뢰도","선택 후보 여부"])
+    for doc in docs:
+        fields=doc["fields"];doc_id=doc.get("document_id","");pages=doc.get("pages",sorted({s.page for s in spans}))
+        page_list=",".join(str(p) for p in pages)
+        append(summary,[Path(filename).name,doc["type"],doc["validation"],len(pages),len(doc["review"]),doc_id,page_list])
+        append(master,[*[fields[k].raw if k in fields else "" for k in LABELS],doc["validation"],doc_id,page_list])
+        for t in doc["items"]:append(items,[fields["approval_no"].raw if "approval_no" in fields else "",t["page"],*t["values"],t["confidence"],str(t["boxes"]),doc_id])
+        for k,reason in doc["review"]:
+            f=fields.get(k)
+            append(review,[k,reason,f.raw if f else "",f.page if f else None,str(f.box) if f else "",f.confidence if f else None,"",doc_id])
+        for k,options in doc.get("candidates",{}).items():
+            for f in options:append(candidates,[doc_id,k,f.raw,f.page,str(f.box),f.confidence,"후보 선택" if f==fields.get(k) else "대안 후보"])
+    if len(docs)>1:
+        for k,reason in result["review"]:append(review,[k,reason,"",None,"",None,"",""])
     raw=wb.create_sheet("원본좌표");append(raw,["페이지","원본값","x0","y0","x1","y1","신뢰도","추출방식"])
     for s in spans:append(raw,[s.page,s.text,s.x0,s.y0,s.x1,s.y1,s.confidence,s.source])
     for p in sorted({s.page for s in spans}):
