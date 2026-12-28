@@ -31,9 +31,10 @@ py -3.14 -m venv .venv
 | DOCX 문단·표의 텍스트 논리구조 | 구현; synthetic 테이블 테스트. 실제 시각적 페이지/서식 변환 아님 |
 | TXT/좌표 JSON, Excel 내보내기 | 구현; synthetic 테스트 |
 | 세금계산서 형태 후보 검색, 공급가액/세액/합계 검산, 사업자번호 체크, 품목/저신뢰 검토 | 구현(초기 규칙 기반, 자동 승인 없음) |
+| OCR 검색 PDF | 이미지 및 일반 PDF에 보이지 않는 OCR 텍스트층 추가 구현; synthetic ASCII 추출 확인. 비 ASCII는 승인 Unicode TTF 필요. 실제 한글 OCR 및 회전/crop PDF 지원은 추가 검증 필요 |
 | 로컬 RapidOCR 어댑터 | 모델 경로 강제, 파일 누락 시 실패. 실제 모델/추론 미검증 |
 | Tk 데스크톱 앱, 백그라운드 단일 대기열, 대기 중 취소 | UI 코드 구현; 큐 테스트. 현재 Linux 환경 무화면이라 실제 UI 렌더 미검증 |
-| OCR 검색 가능 PDF, DOCX/PDF 고품질 왕복, 글로벌 드래그 도넛/트레이, 문서 다건 검산 | 다음 단계. 아래 상세 설계 참고 |
+| DOCX/PDF 고품질 왕복, 글로벌 드래그 도넛/트레이, 문서 다건 검산 | 다음 단계. 아래 상세 설계 참고 |
 
 OCR 옵션 예제: `--model-config local/models.json`. 키 `det`, `cls`, `rec`, `dict`에 서로 호환되는 **사내 승인 로컬 파일**을 직접 지정합니다. `language`와 `det_version`/`cls_version`/`rec_version`은 기존 검증된 모델에 맞게 지정합니다. 실제 3.14 런타임 및 모델 조합 검증 후 업무에 쓰세요. OCR 이미지 입력 시 모델 파일이 없으면 중단하며 임의 텍스트를 생성하지 않습니다. 로컬 모델 인식 결과는 원문과 대조하고 사용자가 승인해야 합니다.
 
@@ -45,6 +46,7 @@ python -m su_document_tools.cli pdf-images selected.pdf output --format png
 python -m su_document_tools.cli extract ordinary.pdf extracted.xlsx --format xlsx
 python -m su_document_tools.cli extract ordinary.docx extracted.txt
 python -m su_document_tools.cli extract approved.png result.txt --model-config local/models.json
+python -m su_document_tools.cli searchable-pdf approved.png result.pdf --model-config local/models.json --font local/approved-font.ttf
 python -m su_document_tools.cli zip documents.zip a.png ordinary.pdf
 python -m su_document_tools.cli unzip documents.zip extracted-folder
 ```
@@ -57,6 +59,6 @@ python -m su_document_tools.cli unzip documents.zip extracted-folder
 - OCR 및 파일 변환 수행은 로컬 백그라운드 작업으로 진행할 수 있습니다. 화면 보안 통제를 우회하는 기능은 아니라는 점을 명확히 분리합니다.
 - 추출 시 좌표와 인식문자 원본을 보존합니다. 다중 열/세금계산서 라벨 매칭은 heuristic이며 실무 정확도가 보증되지 않습니다.
 - Excel 인식값은 문자 그대로 기록하고 수식으로 실행되지 않게 합니다. 회계 금액은 Decimal 검산, 불확실 문자는 자동 고치지 않습니다.
-- 원격 업로드/자동 업데이트/외부 API/자동 모델 다운로드는 제품 범위 밖. 승인된 패키지, 모델 및 OS 네트워크 정책을 별도로 검증합니다.
+- 원격 업로드/자동 업데이트/외부 API/자동 모델 다운로드는 제품 범위 밖. CLI/UI와 OCR 시작 시 Python-level DNS/socket 차단을 적용합니다. 네이티브 확장까지 전부 차단하는 OS 방화벽은 아니므로 승인 패키지 및 조직 네트워크 정책을 별도로 검증합니다.
 
 [개발 및 수용 기준](docs/ARCHITECTURE.md) · [테스트 결과](docs/VALIDATION.md)

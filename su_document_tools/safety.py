@@ -55,3 +55,16 @@ def atomic_output(path, suffix=None):
             raise ToolError("Output location does not support exclusive publication; choose a local folder.") from e
     finally:
         t.unlink(missing_ok=True)
+
+
+_OFFLINE_GUARD=False
+def enable_offline_guard():
+    """Defense in depth: block Python-level networking. Not an OS firewall."""
+    global _OFFLINE_GUARD
+    if _OFFLINE_GUARD:return
+    import sys
+    def reject(event,args):
+        if event in {"socket.connect","socket.getaddrinfo","socket.gethostbyname","socket.gethostbyaddr","socket.getnameinfo","socket.sendto"}:
+            raise ToolError("Network access is disabled in the local document tool.")
+    sys.addaudithook(reject)
+    _OFFLINE_GUARD=True

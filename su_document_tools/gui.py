@@ -11,7 +11,7 @@ from .workbook import export_workbook
 C={"bg":"#10151C","panel":"#1A222D","border":"#263646","text":"#E8EDF3","muted":"#91A4B5","accent":"#61D9BE"}
 class App:
     def __init__(self,root):
-        self.root=root;root.title("SU Document Tools");root.geometry("980x690");root.minsize(760,580);root.configure(bg=C["bg"])
+        self.root=root;root.title("SU Document Tools");root.geometry("1000x790");root.minsize(760,690);root.configure(bg=C["bg"])
         self.queue=JobQueue();self.sources=[];self.job_keys={};self.model=None
         sty=ttk.Style(root);sty.theme_use("clam")
         sty.configure("Dark.Treeview",background=C["panel"],fieldbackground=C["panel"],foreground=C["text"],rowheight=31,font=("Segoe UI",10),borderwidth=0)
@@ -35,7 +35,7 @@ class App:
         grid=tk.Frame(main,bg=C["bg"]);grid.pack(fill="x")
         cards=[("JPG","이미지 변환",lambda:self.run_image("jpg")),("PNG","투명도 지원",lambda:self.run_image("png")),("WEBP","이미지 압축",lambda:self.run_image("webp")),
         ("PDF","이미지→PDF / 병합",self.run_pdf),("PDF 편집","분리·회전·압축",self.run_pdf_edit),("PDF 이미지","페이지별 PNG",self.run_pdf_images),
-        ("OCR · TXT","PDF/DOCX/이미지",lambda:self.run_text(False)),("EXCEL","표·세금계산서 후보",lambda:self.run_text(True)),("ZIP","압축 / 해제",self.run_zip)]
+        ("OCR · TXT","PDF/DOCX/이미지",lambda:self.run_text(False)),("EXCEL","표·세금계산서 후보",lambda:self.run_text(True)),("ZIP","압축 / 해제",self.run_zip),("검색 PDF","원본 이미지 + 텍스트층",self.run_searchable),("DOCX 텍스트","문단과 표 추출",lambda:self.run_text(False)),("파일 목록","다중 입력 선택",self.pick)]
         for i,(title,desc,action) in enumerate(cards):
             card=tk.Frame(grid,bg=C["panel"],highlightthickness=1,highlightbackground=C["border"],cursor="hand2")
             card.grid(row=i//3,column=i%3,sticky="nsew",padx=5,pady=5)
@@ -74,8 +74,17 @@ class App:
     def submit(self,title,action):
         key=self.queue.submit(title,action);self.tree.insert("","end",iid=key,values=(title,"대기",""))
     def run_image(self,ext):
-        src=self.require(True)[0];out=self.output("."+ext)
-        if out:self.submit(f"{ext.upper()} 변환",lambda:image_convert(src,out))
+        files=self.require()
+        if len(files)==1:
+            out=self.output("."+ext)
+            if out:self.submit(f"{ext.upper()} 변환",lambda:image_convert(files[0],out))
+        else:
+            folder=filedialog.askdirectory(title="새 변환 결과 저장 폴더")
+            if not folder:return
+            outputs=[Path(folder)/(Path(src).stem+"."+ext) for src in files]
+            if len({str(x).casefold() for x in outputs})!=len(outputs) or any(x.exists() or x.is_symlink() for x in outputs):
+                raise ValueError("중복되거나 기존 출력이 있습니다. 다른 폴더를 선택하세요.")
+            for src,dst in zip(files,outputs):self.submit(f"{ext.upper()} · {Path(src).name}",lambda src=src,dst=dst:image_convert(src,dst))
     def run_pdf(self):
         src=self.require();out=self.output(".pdf")
         if out:self.submit("PDF 변환/병합",lambda:pdf_export(src,out) if all(Path(x).suffix.lower()==".pdf" for x in src) else images_to_pdf(src,out))
@@ -97,6 +106,13 @@ class App:
     def run_text(self,xlsx):
         src=self.require(True)[0];out=self.output(".xlsx" if xlsx else ".txt");model=self.model
         if out:self.submit("문서 인식",lambda:export_workbook(extract(src,model),out,src) if xlsx else save_text(extract(src,model),out))
+    def run_searchable(self):
+        from .searchable import export_searchable_pdf
+        src=self.require(True)[0];model=self.model
+        if not model:raise ValueError("승인된 로컬 OCR 모델 JSON 파일을 먼저 지정하세요.")
+        font=filedialog.askopenfilename(title="한글용 승인 Unicode TrueType 글꼴 (ASCII는 취소 가능)",filetypes=[("TrueType","*.ttf")]) or None
+        out=self.output(".pdf")
+        if out:self.submit("검색 가능 PDF",lambda:export_searchable_pdf(src,out,extract(src,model),font))
     def run_zip(self):
         src=self.require()
         if len(src)==1 and Path(src[0]).suffix.lower()==".zip" and messagebox.askyesno("압축 해제","ZIP을 새 폴더에 해제할까요?"):
@@ -126,6 +142,8 @@ class App:
         self.queue.close();self.root.destroy()
 
 def main():
+    from .safety import enable_offline_guard
+    enable_offline_guard()
     root=tk.Tk();App(root);root.mainloop()
 
 if __name__=="__main__": main()

@@ -2,7 +2,7 @@
 from dataclasses import dataclass, asdict
 from pathlib import Path
 import json, re, statistics
-from .safety import ToolError, input_file, ordinary_pdf, atomic_output, IMAGE_EXTS
+from .safety import ToolError, input_file, ordinary_pdf, atomic_output, IMAGE_EXTS, enable_offline_guard
 from .convert import open_image
 
 @dataclass
@@ -82,6 +82,7 @@ def ocr_engine(config):
             if not path.is_absolute(): path=config.parent/path
             params[v]=str(input_file(path,{".onnx"} if k!="dict" else {".txt"}).resolve())
         except (KeyError,TypeError) as e:raise ToolError("OCR requires det, cls, rec, dict local files.") from e
+    enable_offline_guard()
     try:
         from rapidocr import RapidOCR
     except ImportError as e:raise ToolError("OCR runtime not installed; use approved offline wheel package.") from e

@@ -109,11 +109,29 @@ class Tests(unittest.TestCase):
         self.assertEqual(spans[0].source,"docx_logical")
         txt=self.d/"doc.txt";save_text(spans,txt)
         self.assertIn("not visual page",txt.read_text(encoding="utf-8-sig"))
+    def test_searchable_image_overlay(self):
+        from su_document_tools.searchable import export_searchable_pdf
+        path=self.d/"search.pdf"
+        export_searchable_pdf(self.png,path,[Span(1,"SYNTH",5,5,40,18,.93,"ocr")])
+        self.assertIn("SYNTH",PdfReader(path).pages[0].extract_text())
+        with self.assertRaises(ToolError):export_searchable_pdf(self.png,self.d/"korean.pdf",[Span(1,"가상",5,5,40,18,.95,"ocr")])
+    def test_searchable_pdf_overlay(self):
+        from su_document_tools.searchable import export_searchable_pdf
+        source=self.d/"blank.pdf";w=PdfWriter();w.add_blank_page(width=100,height=100)
+        with source.open("wb") as f:w.write(f)
+        out=self.d/"overlay.pdf"
+        export_searchable_pdf(source,out,[Span(1,"HELLO",5,5,40,18,.95,"ocr")])
+        self.assertIn("HELLO",PdfReader(out).pages[0].extract_text())
     def test_queue_cancel(self):
         q=JobQueue();event=threading.Event();done=threading.Event()
         a=q.submit("first",lambda:event.wait(2));b=q.submit("cancel",lambda:done.set())
         self.assertTrue(q.cancel(b));event.set();q._jobs.join()
         self.assertFalse(done.is_set());self.assertEqual(q.jobs[a].state,"complete");self.assertEqual(q.jobs[b].state,"cancelled");q.close()
+    def test_python_network_guard(self):
+        from su_document_tools.safety import enable_offline_guard
+        import socket
+        enable_offline_guard()
+        with self.assertRaisesRegex(ToolError,"Network access is disabled"):socket.getaddrinfo("localhost",80)
     def test_cli(self):
         out=self.d/"result.png"
         self.assertEqual(main(["image",str(self.png),str(out)]),0)
