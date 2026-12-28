@@ -1,2 +1,62 @@
-# SU-Document-Tools
-Offline document and image conversion, OCR, structured invoice extraction and Excel export.
+# SU Document Tools (prototype 0.1.0)
+
+기획재무 Windows 업무용 오프라인 문서 변환·OCR 검토 도구. 기존 SU OCR V1은 원상태로 보존하며, 이 프로젝트는 **별도 독립 프로토타입**입니다. 회사 문서·모델·실제 인식 결과는 저장소에 포함하지 않습니다.
+
+## 실행 (승인된 환경에서만)
+
+- Python 3.12+ 및 승인된 오프라인 wheel 준비. 목표는 Windows 11 / Python 3.14이며 실제 Windows 배포는 아직 확인하지 않았습니다.
+- 승인된 wheel 디렉터리의 의존성을 설치한 뒤 프로젝트 루트에서 실행합니다. 인터넷에서 패키지나 모델을 자동 다운로드하지 않습니다.
+- `python -m su_document_tools.gui` : 데스크톱 파일 선택형 앱.
+- `python -m su_document_tools.cli --help` : 명령줄.
+- `python -m unittest discover -s tests -v` : synthetic 테스트.
+- 기존 회사 PC의 SU OCR 폴더와 가상환경을 덮어쓰지 않습니다. 새 전용 환경을 사용합니다.
+
+설치 예시 (회사 승인 offline wheelhouse에 필요한 의존성과 빌드 요구사항 모두 존재하는 경우):
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --no-index --find-links C:\ApprovedWheelhouse --no-build-isolation .
+.\.venv\Scripts\python.exe -m su_document_tools.gui
+```
+
+## 지금 구현된 기능
+
+| 기능 | 상태 |
+|---|---|
+| JPG/PNG/WEBP 변환·크기·품질 조정 | 구현; CLI 테스트 |
+| 이미지 묶음 PDF, PDF 병합/선택/분리(페이지 범위별 파일), 회전, 스트림 압축 | 구현; 테스트. 압축에 따른 절감량 보장 없음 |
+| PDF 페이지별 JPG/PNG/WEBP | 구현; 테스트 |
+| ZIP 파일 묶기/압축풀기 | 구현; 테스트. 경로 탈출·중복·심볼릭 링크·암호화·과대 파일 차단 |
+| 일반 PDF 텍스트/좌표 추출 | 구현; synthetic 2페이지 테스트 |
+| DOCX 문단·표의 텍스트 논리구조 | 구현; synthetic 테이블 테스트. 실제 시각적 페이지/서식 변환 아님 |
+| TXT/좌표 JSON, Excel 내보내기 | 구현; synthetic 테스트 |
+| 세금계산서 형태 후보 검색, 공급가액/세액/합계 검산, 사업자번호 체크, 품목/저신뢰 검토 | 구현(초기 규칙 기반, 자동 승인 없음) |
+| 로컬 RapidOCR 어댑터 | 모델 경로 강제, 파일 누락 시 실패. 실제 모델/추론 미검증 |
+| Tk 데스크톱 앱, 백그라운드 단일 대기열, 대기 중 취소 | UI 코드 구현; 큐 테스트. 현재 Linux 환경 무화면이라 실제 UI 렌더 미검증 |
+| OCR 검색 가능 PDF, DOCX/PDF 고품질 왕복, 글로벌 드래그 도넛/트레이, 문서 다건 검산 | 다음 단계. 아래 상세 설계 참고 |
+
+OCR 옵션 예제: `--model-config local/models.json`. 키 `det`, `cls`, `rec`, `dict`에 서로 호환되는 **사내 승인 로컬 파일**을 직접 지정합니다. `language`와 `det_version`/`cls_version`/`rec_version`은 기존 검증된 모델에 맞게 지정합니다. 실제 3.14 런타임 및 모델 조합 검증 후 업무에 쓰세요. OCR 이미지 입력 시 모델 파일이 없으면 중단하며 임의 텍스트를 생성하지 않습니다. 로컬 모델 인식 결과는 원문과 대조하고 사용자가 승인해야 합니다.
+
+```text
+python -m su_document_tools.cli image sample.png sample.webp --quality 90
+python -m su_document_tools.cli image-pdf joined.pdf a.png b.jpg
+python -m su_document_tools.cli pdf selected.pdf joined.pdf --pages 1-2 --rotate 90
+python -m su_document_tools.cli pdf-images selected.pdf output --format png
+python -m su_document_tools.cli extract ordinary.pdf extracted.xlsx --format xlsx
+python -m su_document_tools.cli extract ordinary.docx extracted.txt
+python -m su_document_tools.cli extract approved.png result.txt --model-config local/models.json
+python -m su_document_tools.cli zip documents.zip a.png ordinary.pdf
+python -m su_document_tools.cli unzip documents.zip extracted-folder
+```
+
+출력은 새 파일로만 생성하며 일반 파일에는 임시 파일 후 독점적으로 게시하여 기존 파일을 덮어쓰지 않습니다. 선택한 출력 위치의 파일 시스템이 해당 동작을 지원하지 않는 경우 실패합니다. ZIP은 새 폴더에만 추출, 실패 시 생성된 폴더를 정리합니다.
+
+## 중요 경계
+
+- DRM 우회, 숨은 창/페이지 캡처, 자동 화면 조작, 복호화, 보호정책 변경은 구현하지 않습니다. 암호화 PDF/보호 DOCX/암호 ZIP은 거부합니다. 독점 DRM 표시 형식은 모르는 경우도 있으므로 **파일이 열린다는 사실을 권한 증거로 간주하지 않습니다.** 승인된 일반 입력만 사용자 선택으로 처리해야 합니다.
+- OCR 및 파일 변환 수행은 로컬 백그라운드 작업으로 진행할 수 있습니다. 화면 보안 통제를 우회하는 기능은 아니라는 점을 명확히 분리합니다.
+- 추출 시 좌표와 인식문자 원본을 보존합니다. 다중 열/세금계산서 라벨 매칭은 heuristic이며 실무 정확도가 보증되지 않습니다.
+- Excel 인식값은 문자 그대로 기록하고 수식으로 실행되지 않게 합니다. 회계 금액은 Decimal 검산, 불확실 문자는 자동 고치지 않습니다.
+- 원격 업로드/자동 업데이트/외부 API/자동 모델 다운로드는 제품 범위 밖. 승인된 패키지, 모델 및 OS 네트워크 정책을 별도로 검증합니다.
+
+[개발 및 수용 기준](docs/ARCHITECTURE.md) · [테스트 결과](docs/VALIDATION.md)

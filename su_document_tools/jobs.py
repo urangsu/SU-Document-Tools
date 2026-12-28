@@ -1,0 +1,50 @@
+"""Single-worker queue with observable states, safe cancellation before execution."""
+from dataclasses import dataclass
+from queue import Queue, Empty
+from threading import Thread, Event, Lock
+from uuid import uuid4
+
+@dataclass
+class Job:
+    id:str
+    title:str
+    action:object
+    state:str="queued"
+    detail:str=""
+
+class JobQueue:
+    def __init__(self):
+        self._jobs=Queue();self.events=Queue();self.jobs={};self._lock=Lock()
+        self._closing=False;self._thread=Thread(target=self._run,daemon=True);self._thread.start()
+    def submit(self,title,action):
+        with self._lock:
+            if self._closing:raise RuntimeError("Queue is closing.")
+            job=Job(uuid4().hex,title,action);self.jobs[job.id]=job;self._jobs.put(job)
+        self.events.put((job.id,job.state,job.detail));return job.id
+    def cancel(self,key):
+        with self._lock:
+            job=self.jobs.get(key)
+            if job and job.state=="queued":
+                job.state="cancelled";self.events.put((key,job.state,""));return True
+        return False
+    def _run(self):
+        while True:
+            job=self._jobs.get()
+            if job is None:self._jobs.task_done();break
+            with self._lock:
+                if job.state=="cancelled":self._jobs.task_done();continue
+                job.state="running"
+            self.events.put((job.id,"running",""))
+            try:
+                job.action()
+                state,detail="complete",""
+            except Exception as e:
+                state,detail="failed",str(e)
+            with self._lock:job.state,job.detail=state,detail
+            self.events.put((job.id,state,detail));self._jobs.task_done()
+    def close(self):
+        with self._lock:
+            self._closing=True
+            for job in self.jobs.values():
+                if job.state=="queued":job.state="cancelled"
+            self._jobs.put(None)
