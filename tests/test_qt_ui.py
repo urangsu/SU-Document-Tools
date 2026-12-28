@@ -163,4 +163,34 @@ class QtUiTests(unittest.TestCase):
             self.w.register_ecm()
             verb.DoIt.assert_called_once()
 
+    def test_ecm_from_ring(self):
+        file = self.d/"승인 문서.pdf"
+        file.touch()
+        with patch.object(self.w, "register_path") as register, patch.object(self.w, "show_error") as error:
+            self.w.quick_action(7,[file])
+            register.assert_called_once_with(file)
+            other = self.d/"두 번째.pdf"
+            other.touch()
+            self.w.quick_action(7,[file,other])
+            error.assert_called_once()
+            register.assert_called_once()
+
+    def test_local_activation_groups_selection(self):
+        from su_document_tools import explorer
+        with patch.object(Path,"home",return_value=self.d):
+            server = explorer.activation("")
+            try:
+                submit = explorer.listen(server, self.w)
+                first, second = self.d/"가 나.txt", self.d/"나.txt"
+                first.touch()
+                second.touch()
+                submit(str(first))
+                self.assertIsNone(explorer.activation(str(second)))
+                self.assertTrue(self.wait_until(lambda:self.w.desktop.ring.isVisible()))
+                self.assertEqual(self.w.sources,[first,second])
+                self.w.desktop.ring.hide()
+            finally:
+                server.close()
+                server.lock.unlock()
+
 if __name__=="__main__":unittest.main()

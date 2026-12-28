@@ -3,18 +3,13 @@ from math import atan2, degrees, hypot, radians, sin, cos
 import sys
 
 from PySide6.QtCore import Qt, QRectF, QTimer, QSettings
-from PySide6.QtGui import QRadialGradient, QColor, QCursor, QPainter, QPen, QFont
+from PySide6.QtGui import QPainterPath, QRadialGradient, QColor, QCursor, QPainter, QPen, QFont
 from PySide6.QtWidgets import QApplication, QWidget, QSystemTrayIcon, QMenu, QStyle
 
 CHOICES = ("Ctrl", "Ctrl+Shift", "Alt", "Shift", "끄기")
 MODS = (Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier,
         Qt.AltModifier, Qt.ShiftModifier)
-ACTIONS = (
-    ("TXT", "scan", "#8e85ff"), ("Excel", "excel", "#4cd5a6"),
-    ("검색 PDF", "pdf", "#ff9588"), ("계산서", "invoice", "#ffca79"),
-    ("PDF 병합", "pdf", "#81baff"), ("WEBP", "image", "#e599ef"),
-    ("ZIP", "zip", "#f5bd71"), ("작업 목록", "queue", "#77dedc"),
-)
+ACTIONS = ("TXT", "Excel", "검색 PDF", "계산서", "PDF 병합", "WEBP", "ZIP", "ECM 등록")
 
 
 def segment(x, y):
@@ -24,8 +19,9 @@ def segment(x, y):
 
 
 class Ring(QWidget):
-    def __init__(self, host, icon):
-        super().__init__(host, Qt.Popup | Qt.FramelessWindowHint)
+    def __init__(self, host, icon, preview=False):
+        super().__init__(host, Qt.Widget if preview else Qt.Popup | Qt.FramelessWindowHint)
+        self.preview = preview
         self.host = host
         self.draw_icon = icon
         self.setFixedSize(368, 368)
@@ -54,25 +50,32 @@ class Ring(QWidget):
         p.setFont(QFont(self.font().family(), 10, QFont.DemiBold))
         theme = self.host.theme
         shadow = QRadialGradient(0, 2, 184)
-        shadow.setColorAt(0, QColor(theme["line"]))
-        shadow.setColorAt(.94, QColor(theme["line"]))
-        shadow.setColorAt(1, QColor(20,20,40,0))
+        shadow.setColorAt(0, QColor(0,0,0,55))
+        shadow.setColorAt(.88, QColor(0,0,0,55))
+        shadow.setColorAt(1, QColor(0,0,0,0))
         p.setBrush(shadow)
         p.setPen(Qt.NoPen)
-        p.drawEllipse(QRectF(-184,-184,368,368))
-        p.setBrush(Qt.NoBrush)
-        for i, (title, kind, color) in enumerate(ACTIONS):
+        p.drawEllipse(QRectF(-184,-182,368,368))
+        for i, title in enumerate(ACTIONS):
             active = i == self.index
-            pen = QPen(QColor(theme["accent"] if active else theme["panel"]), 108 if active else 102)
-            pen.setCapStyle(Qt.FlatCap)
-            p.setPen(pen)
-            p.drawArc(QRectF(-124,-124,248,248), int((71.8-45*i)*16), int(43.6*16))
+            fill = QColor(theme["soft"] if active else theme["panel"])
+            p.save()
+            p.rotate(i*45)
+            # Stroke an inset annular sector with round joins to round all four corners.
+            radius = 163 if active else 159
+            slice_path = QPainterPath()
+            slice_path.arcMoveTo(QRectF(-radius,-radius,2*radius,2*radius),70.6)
+            slice_path.arcTo(QRectF(-radius,-radius,2*radius,2*radius),70.6,38.8)
+            slice_path.arcTo(QRectF(-77,-77,154,154),106,-32)
+            slice_path.closeSubpath()
+            p.setPen(QPen(fill,14,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+            p.setBrush(fill)
+            p.drawPath(slice_path)
+            p.restore()
             a = radians(i*45)
-            x, y = 124*sin(a), -124*cos(a)
-            ink = theme["ink"] if active else theme["accent"]
-            self.draw_icon(p, kind, ink, x-11, y-22, 22)
-            p.setPen(QColor(ink if active else theme["text"]))
-            p.drawText(QRectF(x-44,y+3,88,23), Qt.AlignCenter, title)
+            x, y = 119*sin(a), -119*cos(a)
+            p.setPen(QColor(theme["accent"] if active else theme["text"]))
+            p.drawText(QRectF(x-42,y-13,84,26), Qt.AlignCenter, title)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(theme["panel"]))
         p.drawEllipse(QRectF(-66,-66,132,132))
@@ -84,8 +87,16 @@ class Ring(QWidget):
         p.drawText(QRectF(-64,-32,128,30), Qt.AlignCenter, selection)
         p.setPen(QColor(theme["text"]))
         p.drawText(QRectF(-64,0,128,30), Qt.AlignCenter,
-                   ACTIONS[self.index][0] if self.index >= 0 else "×  닫기")
+                   ACTIONS[self.index] if self.index >= 0 else ("문서" if self.preview else "닫기"))
         p.end()
+
+    def dismiss(self):
+        if not self.preview:
+            self.hide()
+
+    def leaveEvent(self, event):
+        self.index = -1
+        self.update()
 
     def mouseMoveEvent(self, event):
         pos = event.position()
@@ -94,16 +105,16 @@ class Ring(QWidget):
 
     def mousePressEvent(self, event):
         self.mouseMoveEvent(event)
-        self.hide()
+        self.dismiss()
         if event.button() == Qt.LeftButton and self.index >= 0:
             self.host.quick_action(self.index)
 
     def keyPressEvent(self, event):
         key = event.key()
         if key == Qt.Key_Escape:
-            self.hide()
+            self.dismiss()
         elif key in (Qt.Key_Return, Qt.Key_Enter) and self.index >= 0:
-            self.hide()
+            self.dismiss()
             self.host.quick_action(self.index)
         elif key in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Right, Qt.Key_Down):
             step = -1 if key in (Qt.Key_Left, Qt.Key_Up) else 1
@@ -123,7 +134,7 @@ class Ring(QWidget):
         self.mouseMoveEvent(event)
         if self.index >= 0:
             event.acceptProposedAction()
-            self.hide()
+            self.dismiss()
             self.host.quick_action(self.index, [u.toLocalFile() for u in event.mimeData().urls()])
 
 

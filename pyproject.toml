@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "su-document-tools"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local-first document conversion and structured review prototype"
 requires-python = ">=3.12"
 dependencies = ["Pillow>=11", "pypdf>=5", "pypdfium2>=4.30", "openpyxl>=3.1", "reportlab>=4"]
