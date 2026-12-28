@@ -1,6 +1,8 @@
 """Optional native Qt frontend. All operations use the tested local core."""
 from __future__ import annotations
-import io
+import io, sys
+from .radial import Desktop, MODS
+from PySide6.QtGui import QCursor, QIcon
 from pathlib import Path
 from queue import Queue, Empty
 from collections import Counter
@@ -16,14 +18,15 @@ from PySide6.QtWidgets import (
 from .safety import ToolError, enable_offline_guard, IMAGE_EXTS, ordinary_pdf
 from .convert import image_convert,images_to_pdf,pdf_export,pdf_to_images,parse_pages,open_image
 from .archives import create_zip,extract_zip
-from .extract import extract,save_text,save_spans
+from .extract import extract,read_scan,ocr_engine,save_text,save_spans
 from .workbook import export_workbook
 from .invoice import recognize
 from .searchable import export_searchable_pdf
 from .jobs import JobQueue
+from . import ecm
 
 DARK={"bg":"#141920","side":"#171D25","panel":"#1C242E","card":"#212A35","hover":"#2B3D43","line":"#2C3948","text":"#F1F4F6","muted":"#99A9B8","accent":"#7EE5CA","soft":"#163B38","warning":"#FFC886","field":"#141C25","ink":"#092B25","hero":"#193E3B"}
-LIGHT={"bg":"#F2F5F6","side":"#FFFFFF","panel":"#FFFFFF","card":"#FFFFFF","hover":"#D9F1EA","line":"#D7E1E3","text":"#182B31","muted":"#607780","accent":"#147D6B","soft":"#DEF4EC","warning":"#9C5707","field":"#F1F5F5","ink":"#FFFFFF","hero":"#DAF2E9"}
+LIGHT={"bg":"#FFFFFF","side":"#FCFCFE","panel":"#FFFFFF","card":"#FFFFFF","hover":"#F4F3FE","line":"#E5E5EE","text":"#202032","muted":"#69697B","accent":"#6255BE","soft":"#ECEAFB","warning":"#9C5707","field":"#FAFAFC","ink":"#FFFFFF","hero":"#F6F5FD"}
 STATE={"queued":"대기","running":"처리 중","complete":"완료","failed":"확인 필요","cancelled":"취소"}
 NAV=[("Home","홈","home"),("Convert","변환","swap"),("OCR","문서 OCR","scan"),("Invoice","세금계산서","invoice"),("Queue","작업 대기열","queue")]
 
@@ -95,6 +98,13 @@ class ActionCard(QAbstractButton):
         t=max(self._hover,0.35 if self.isDown() else 0)
         p.setBrush(color_mix(theme["card"],theme["hover"],t));p.setPen(QPen(QColor(theme["accent"] if self.hasFocus() else theme["line"]),1.1))
         p.drawRoundedRect(rect,13,13)
+        if self.height() < 90:
+            icon(p,self.kind,theme["accent"],18,21,24)
+            p.setPen(QColor(theme["text"]))
+            p.setFont(QFont(self.font().family(),11,QFont.DemiBold))
+            p.drawText(QRectF(54,0,self.width()-65,66),Qt.AlignVCenter,self.title)
+            p.end()
+            return
         p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor(theme["soft"]));p.drawRoundedRect(QRectF(16,14,40,36),10,10)
         icon(p,self.kind,theme["accent"],25,20,22)
         p.setPen(QColor(theme["text"]));f=QFont(self.font());f.setPointSize(13);f.setWeight(QFont.Weight.DemiBold);p.setFont(f)
@@ -123,10 +133,26 @@ class SourcePreview(QLabel):
 class DropZone(QFrame):
     def __init__(self,host):
         super().__init__();self.host=host;self.setObjectName("dropZone");self.setAcceptDrops(True)
-        h=QHBoxLayout(self);h.setContentsMargins(20,13,20,13);h.setSpacing(12)
-        self.mark=QLabel("+");self.mark.setObjectName("dropMark");self.mark.setAlignment(Qt.AlignmentFlag.AlignCenter);self.mark.setFixedSize(43,43);h.addWidget(self.mark)
-        v=QVBoxLayout();v.setSpacing(3);v.addWidget(label("파일을 여기에 놓거나 선택하세요", "dropTitle"));self.detail=label("JPG · PNG · WEBP · PDF · DOCX · TXT · ZIP","muted");v.addWidget(self.detail);h.addLayout(v,1)
-        b=button("파일 선택",self.host.pick,True);h.addWidget(b)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(204)
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignCenter)
+        layout.setSpacing(9)
+        self.mark = label("↥", "dropMark")
+        self.mark.setAlignment(Qt.AlignCenter)
+        self.mark.setFixedSize(56,56)
+        layout.addWidget(self.mark, 0, Qt.AlignHCenter)
+        layout.addWidget(label("여기에 파일을 놓거나 클릭하세요", "dropTitle"), 0, Qt.AlignHCenter)
+        self.detail = label("JPG · PNG · WEBP · PDF · DOCX · TXT · ZIP", "muted")
+        self.detail.setMinimumWidth(380)
+        self.detail.setWordWrap(True)
+        self.detail.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.detail)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and not event.modifiers() and self.rect().contains(event.pos()):
+            self.host.pick()
+
     def dragEnterEvent(self,event):
         urls=event.mimeData().urls()
         if urls and all(x.isLocalFile() for x in urls):
@@ -168,29 +194,38 @@ def fill_table(t,rows):
 
 class Window(QMainWindow):
     def __init__(self):
-        super().__init__();self.theme=DARK;self.motion=True;self.sources=[];self.model=None;self.font_path=None
+        super().__init__();self.theme=LIGHT;self.motion=True;self.sources=[];self.model=None;self.font_path=None
         self.queue=JobQueue();self.review_events=Queue();self.current_review=None;self.selected_page="Home";self.anim=None
         self.setWindowTitle("SU Document Tools · Local Workspace");self.setMinimumSize(1040,710);self.resize(1240,820)
         core=QWidget();core.setObjectName("root");self.setCentralWidget(core)
         shell=QHBoxLayout(core);shell.setContentsMargins(0,0,0,0);shell.setSpacing(0)
         side=QFrame();side.setObjectName("sidebar");side.setFixedWidth(230);shell.addWidget(side)
         sl=QVBoxLayout(side);sl.setContentsMargins(18,24,18,20);sl.setSpacing(6)
-        mark=QHBoxLayout();logo=label("SU","logo");logo.setAlignment(Qt.AlignmentFlag.AlignCenter);logo.setFixedSize(49,49)
-        mark.addWidget(logo);brand=QVBoxLayout();brand.setSpacing(1);brand.addWidget(label("DOCUMENT","brand"));brand.addWidget(label("TOOLS","brand"));mark.addLayout(brand,1);sl.addLayout(mark)
-        sl.addSpacing(30);sl.addWidget(label("WORKSPACE","eyebrow"));sl.addSpacing(6)
+        mark=QHBoxLayout();logo=label("SU","logo");logo.setAlignment(Qt.AlignmentFlag.AlignCenter);logo.setFixedSize(39,39)
+        mark.addWidget(logo);brand=QVBoxLayout();brand.setSpacing(1);brand.addWidget(label("Document Tools","brand"));brand.addWidget(label("로컬 문서 변환","muted"));mark.addLayout(brand,1);sl.addLayout(mark)
+        sl.addSpacing(19)
         self.nav_buttons={}
         for name,korean,kind in NAV:
             b=QPushButton(korean);b.setObjectName("nav");b.setCheckable(True);b.setAccessibleName(name+" "+korean);b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setMinimumHeight(46);b.clicked.connect(lambda checked=False,n=name:self.navigate(n));self.nav_buttons[name]=b;sl.addWidget(b)
-        sl.addSpacing(18);sl.addWidget(label("PREFERENCES","eyebrow"))
-        self.theme_button=button("테마 전환",self.toggle_theme);sl.addWidget(self.theme_button)
-        self.motion_button=button("모션 끄기",self.toggle_motion);sl.addWidget(self.motion_button)
-        sl.addStretch();info=panel("statusCard");il=QVBoxLayout(info);il.setContentsMargins(13,13,13,13);il.addWidget(label("●  LOCAL MODE","accent"));a=label("외부 전송 없이\n승인된 일반 파일만 처리","muted");a.setWordWrap(True);il.addWidget(a);sl.addWidget(info)
-        sl.addWidget(label("SU · Prototype 0.2","small"))
+        sl.addStretch();sl.addWidget(label("원형 메뉴 단축키","muted"))
+        self.mouse_combo = QComboBox()
+        sl.addWidget(self.mouse_combo)
+        sl.addSpacing(6)
+        row = QHBoxLayout()
+        self.theme_button = button("다크 모드",self.toggle_theme)
+        self.motion_button = button("모션 끄기",self.toggle_motion)
+        for item in (self.theme_button,self.motion_button):
+            item.setObjectName("setting")
+            row.addWidget(item)
+        sl.addLayout(row)
+        sl.addWidget(button("백그라운드로", self.background))
+        sl.addSpacing(12)
+        sl.addWidget(label("●  오프라인    ·    v0.3", "accent"))
         right=QWidget();right.setObjectName("right");shell.addWidget(right,1)
         rl=QVBoxLayout(right);rl.setContentsMargins(30,21,30,20);rl.setSpacing(14)
-        top=QHBoxLayout();self.crumb=label("Workspace  /  Home","muted");top.addWidget(self.crumb,1);self.count=label("0 selected","badge");top.addWidget(self.count)
-        top.addWidget(button("빠른 작업",self.open_palette));top.addWidget(button("파일 추가",self.pick,True));rl.addLayout(top)
+        top=QHBoxLayout();self.crumb=label("홈","h1");top.addWidget(self.crumb,1);self.count=label("선택 없음","badge");top.addWidget(self.count)
+        top.addWidget(button("원형 메뉴",lambda:self.desktop.ring.popup(QCursor.pos())));top.addWidget(button("빠른 작업",self.open_palette));top.addWidget(button("파일 추가",self.pick,True));rl.addLayout(top)
         self.stack=QStackedWidget();rl.addWidget(self.stack,1)
         self.pages={};builders={"Home":self.build_home,"Convert":self.build_convert,"OCR":self.build_ocr,"Invoice":self.build_invoice,"Queue":self.build_queue}
         for name,fn in builders.items():
@@ -199,7 +234,59 @@ class Window(QMainWindow):
         self.timer=QTimer(self);self.timer.setInterval(80);self.timer.timeout.connect(self.poll);self.timer.start()
         shortcut=QShortcut(QKeySequence("Ctrl+O"),self);shortcut.activated.connect(self.pick)
         qs=QShortcut(QKeySequence("Ctrl+K"),self);qs.activated.connect(self.open_palette)
+        self.desktop = Desktop(self, icon, self.mouse_combo)
+        self.outputs = {}
+        for key, widget in (("model", self.model_label), ("font_path", self.font_label)):
+            path = self.desktop.settings.value(key, "")
+            if path and Path(path).is_file():
+                setattr(self, key, path)
+                widget.setText(Path(path).name)
+        paste = QShortcut(QKeySequence.Paste, self)
+        paste.activated.connect(self.clipboard_ocr)
         self.apply_theme();self.navigate("Home",False)
+    def background(self):
+        if self.desktop.tray:
+            self.hide()
+        else:
+            self.showMinimized()
+
+    def mousePressEvent(self, event):
+        index = self.mouse_combo.currentIndex()
+        if (sys.platform != "win32" and event.button() == Qt.LeftButton
+                and index < len(MODS) and event.modifiers() == MODS[index]):
+            self.desktop.ring.popup(event.globalPosition().toPoint())
+            return
+        super().mousePressEvent(event)
+
+    def replace_files(self, paths):
+        self.sources = []
+        self.count.setText("선택 없음")
+        self.drop.detail.setText("JPG · PNG · WEBP · PDF · DOCX · TXT · ZIP")
+        self.convert_selected.setText("선택 없음")
+        if paths:
+            self.select_files(paths)
+
+    def quick_action(self, index, paths=None):
+        if paths is not None:
+            self.replace_files(paths)
+            if not self.sources:
+                return
+        if index == 7:
+            self.desktop.restore()
+            self.navigate("Queue")
+            return
+        if not self.sources:
+            self.pick()
+            if not self.sources:
+                return
+        if index == 3:
+            self.desktop.restore()
+            self.navigate("Invoice")
+        actions = (lambda:self.run_extract("txt"), lambda:self.run_extract("xlsx"),
+                   self.run_searchable, self.run_invoice, self.run_pdf,
+                   lambda:self.run_images("webp"), self.run_zip)
+        actions[index]()
+
     def page(self):
         w=QWidget();v=QVBoxLayout(w);v.setContentsMargins(0,0,0,0);v.setSpacing(14);return w,v
     def heading(self,v,title,subtitle):
@@ -211,19 +298,40 @@ class Window(QMainWindow):
         layout.addLayout(g)
     def build_home(self):
         w,v=self.page()
-        self.heading(v,"내 문서를 더 간단하게","변환부터 인식, 검토, Excel까지 하나의 로컬 작업 공간에서.")
-        hero=panel("hero");h=QHBoxLayout(hero);h.setContentsMargins(22,17,24,17);a=QVBoxLayout();a.setSpacing(5);a.addWidget(label("DOCUMENT WORKSPACE","eyebrow"));a.addWidget(label("필요한 작업을 바로 실행하세요.","heroTitle"));a.addWidget(label("원본은 그대로. 결과는 새 파일로.","muted"));h.addLayout(a,1);h.addWidget(button("변환 도구 열기  →",lambda:self.navigate("Convert"),True));v.addWidget(hero)
-        self.drop=DropZone(self);v.addWidget(self.drop)
-        title=QHBoxLayout();title.addWidget(label("즐겨찾기","h2"),1);title.addWidget(label("QUICK ACTIONS","eyebrow"));v.addLayout(title)
-        self.cards(v,[
-            ("webp","WEBP","웹용 이미지 · 크기 조절","image",lambda:self.run_images("webp")),
-            ("pdf","PDF","이미지 → PDF · 병합","pdf",self.run_pdf),
-            ("jpg","JPG","사진 변환 · 품질 선택","image",lambda:self.run_images("jpg")),
-            ("png","PNG","투명 배경 · 이미지 변환","image",lambda:self.run_images("png")),
-            ("ocr","OCR · TXT","문서 텍스트 추출","ocr",lambda:self.navigate("OCR")),
-            ("zip","ZIP","묶어서 저장 · 해제","zip",self.run_zip)
-        ])
-        bottom=QHBoxLayout();self.home_status=label("작업 대기열이 비어 있습니다.","muted");bottom.addWidget(self.home_status,1);bottom.addWidget(button("대기열 보기  →",lambda:self.navigate("Queue")));v.addLayout(bottom);v.addStretch();return w
+        self.drop = DropZone(self)
+        v.addWidget(self.drop)
+        v.addSpacing(9)
+        v.addWidget(label("자주 쓰는 작업","h2"))
+        actions = [
+            ("ocr","텍스트 추출","TXT · PDF, 이미지, 문서","ocr",lambda:self.run_extract("txt")),
+            ("excel","Excel","표와 인식값 검토","excel",lambda:self.run_extract("xlsx")),
+            ("searchable","검색 PDF","스캔 문서를 검색 가능하게","pdf",self.run_searchable),
+            ("pdf","PDF 병합","이미지 또는 PDF 묶기","pdf",self.run_pdf),
+            ("webp","WEBP","이미지 변환","image",lambda:self.run_images("webp")),
+            ("zip","ZIP","압축 및 해제","zip",self.run_zip),
+        ]
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        for i, spec in enumerate(actions):
+            card = ActionCard(self,*spec)
+            card.setFixedHeight(66)
+            card.setToolTip(card.desc)
+            grid.addWidget(card,i//3,i%3)
+        v.addLayout(grid)
+        v.addSpacing(9)
+        bottom=QHBoxLayout()
+        bottom.addWidget(label("최근 작업","h2"),1)
+        bottom.addWidget(button("전체 보기  →",lambda:self.navigate("Queue")))
+        v.addLayout(bottom)
+        self.home_status=label("완료한 작업이 여기에 표시됩니다.","muted")
+        v.addWidget(self.home_status)
+        self.recent = [label("", "recent") for _ in range(3)]
+        for line in self.recent:
+            line.setTextFormat(Qt.PlainText)
+            v.addWidget(line)
+            line.hide()
+        v.addStretch()
+        return w
     def build_convert(self):
         w,v=self.page();self.heading(v,"변환 도구","필요한 포맷을 선택하고 새 출력 위치를 지정하세요.")
         setting=panel();h=QHBoxLayout(setting);h.setContentsMargins(16,12,16,12);h.setSpacing(9)
@@ -246,8 +354,10 @@ class Window(QMainWindow):
         w,v=self.page();self.heading(v,"문서 OCR","일반 PDF, DOCX 및 승인된 이미지에서 텍스트를 추출합니다.")
         local=panel();l=QVBoxLayout(local);l.setContentsMargins(18,16,18,16);l.setSpacing(9)
         l.addWidget(label("로컬 인식 엔진","h2"));h=QHBoxLayout();self.model_label=label("모델 설정 없음 · 일반 PDF/DOCX 텍스트 가능","muted")
-        self.model_label.setWordWrap(True);h.addWidget(self.model_label,1);h.addWidget(button("모델 JSON 선택",self.choose_model));l.addLayout(h)
+        self.model_label.setWordWrap(True);h.addWidget(self.model_label,1);h.addWidget(button("이미지 붙여넣기 · Ctrl+V",self.clipboard_ocr));h.addWidget(button("모델 JSON 선택",self.choose_model));l.addLayout(h)
         h=QHBoxLayout();self.font_label=label("한글 검색 PDF 글꼴 미지정","muted");h.addWidget(self.font_label,1);h.addWidget(button("TTF 글꼴 선택",self.choose_font));l.addLayout(h)
+        self.force_pdf = QCheckBox("혼합 PDF 전체를 이미지로 다시 읽기 · TXT / JSON / Excel / 계산서")
+        l.addWidget(self.force_pdf)
         v.addWidget(local);self.cards(v,[
             ("txt","TXT","읽기 순서 · 페이지 구분","ocr",lambda:self.run_extract("txt")),
             ("json","좌표 JSON","원본 텍스트·상자·신뢰도","ocr",lambda:self.run_extract("json")),
@@ -263,7 +373,7 @@ class Window(QMainWindow):
         actions.addWidget(button("후보 분석",self.run_invoice,True));self.export_review_button=button("Excel 내보내기",self.export_review);self.export_review_button.setEnabled(False);actions.addWidget(self.export_review_button);v.addLayout(actions)
         split=QSplitter(Qt.Orientation.Horizontal)
         source=panel();s=QVBoxLayout(source);s.setContentsMargins(14,14,14,14);s.addWidget(label("원본 · 추출 위치","h2"))
-        tabs=QTabWidget();self.source_tabs=tabs;self.source_table=table(["페이지","원문","좌표","방식"]);tabs.addTab(self.source_table,"텍스트 / 좌표")
+        tabs=QTabWidget();self.source_tabs=tabs;self.source_table=table(["페이지","인식값","좌표","방식","재인식 전 값"]);tabs.addTab(self.source_table,"텍스트 / 좌표")
         self.preview=SourcePreview();self.preview.reset("미리보기가 없습니다.");tabs.addTab(self.preview,"원본 미리보기");s.addWidget(tabs,1);split.addWidget(source)
         results=panel();r=QVBoxLayout(results);r.setContentsMargins(14,14,14,14);r.addWidget(label("인식 후보 · 정합성","h2"));tabs=QTabWidget();self.result_tabs=tabs
         self.field_table=table(["필드","후보값","신뢰도","페이지"]);tabs.addTab(self.field_table,"후보값")
@@ -273,7 +383,7 @@ class Window(QMainWindow):
         return w
     def build_queue(self):
         w,v=self.page();self.heading(v,"작업 대기열","진행 중인 작업과 결과를 한눈에. 대기 작업을 선택해 취소할 수 있습니다.")
-        h=QHBoxLayout();self.queue_summary=label("작업 0건","badge");h.addWidget(self.queue_summary,1);h.addWidget(button("대기 작업 취소",self.cancel_selected));v.addLayout(h)
+        h=QHBoxLayout();self.queue_summary=label("작업 0건","badge");h.addWidget(self.queue_summary,1);h.addWidget(button("결과 폴더",self.reveal_output));h.addWidget(button("ECM 등록…",self.register_ecm,True));h.addWidget(button("대기 작업 취소",self.cancel_selected));v.addLayout(h)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.setValue(0);self.progress.setTextVisible(False);v.addWidget(self.progress)
         self.queue_table=table(["작업","상태","상세"]);self.queue_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection);v.addWidget(self.queue_table,1)
         n=label("실행 중인 단일 작업은 파일 손상을 막기 위해 완료될 때까지 기다립니다. 현재 취소 기능은 대기 작업에만 적용됩니다.","muted");n.setWordWrap(True);v.addWidget(n)
@@ -283,7 +393,7 @@ class Window(QMainWindow):
         self.selected_page=name
         if self.anim is not None:self.anim.stop()
         for n,b in self.nav_buttons.items():b.setChecked(n==name)
-        self.crumb.setText("Workspace  /  "+name)
+        self.crumb.setText(self.nav_buttons[name].text() if name=="Home" else "")
         cur=self.stack.currentWidget()
         if cur is not None:cur.setGraphicsEffect(None)
         page=self.pages[name];self.stack.setCurrentWidget(page)
@@ -299,9 +409,9 @@ QMainWindow, #root, #right { background: %(bg)s; }
 #sidebar, #panel, #statusCard { background: %(side)s; border-radius: 14px; }
 #sidebar { border-radius: 0; border-right: 1px solid %(line)s; }
 #panel, #statusCard { background: %(panel)s; border: 1px solid %(line)s; border-radius: 13px; }
-#logo { background: %(accent)s; color: %(ink)s; border-radius: 13px; font-size: 23px; font-weight: 850; }
-#brand { font-size: 13px; font-weight: 700; letter-spacing: 1px; }
-#h1 { font-size: 32px; font-weight: 750; }
+#logo { background: %(accent)s; color: %(ink)s; border-radius: 13px; font-size: 17px; font-weight: 750; }
+#brand { font-size: 13px; font-weight: 700; letter-spacing: 0px; }
+#h1 { font-size: 25px; font-weight: 750; }
 #h2 { font-size: 18px; font-weight: 650; }
 #hero { background: %(hero)s; border: 1px solid %(line)s; border-radius: 14px; }
 #heroTitle { font-size: 23px; font-weight: 700; }
@@ -316,13 +426,14 @@ QPushButton:focus { border: 2px solid %(accent)s; }
 QPushButton:disabled { color: %(muted)s; background: %(field)s; border-color: %(line)s; }
 QPushButton#primary { color: %(ink)s; background: %(accent)s; border: 1px solid %(accent)s; }
 QPushButton#primary:hover { background: %(accent)s; }
-QPushButton#nav { text-align: left; padding-left: 16px; color: %(muted)s; border: 1px solid transparent; background: transparent; }
+QPushButton#setting { padding: 9px 4px; }
+QPushButton#nav { text-align: left; padding-left: 12px; color: %(muted)s; border: 1px solid transparent; background: transparent; }
 QPushButton#nav:checked { background: %(soft)s; color: %(accent)s; border-color: %(line)s; }
 QPushButton#nav:hover { background: %(hover)s; color: %(text)s; }
-#dropZone { border: 1px dashed %(line)s; border-radius: 12px; background: %(panel)s; }
+#dropZone { border: 2px solid %(soft)s; border-radius: 20px; background: %(hero)s; }
 #dropZone[hovered="true"] { border: 2px dashed %(accent)s; background: %(soft)s; }
-#dropMark { color: %(accent)s; background: %(soft)s; border-radius: 10px; font-size: 24px; }
-#dropTitle { font-size: 14px; font-weight: 600; }
+#dropMark { color: %(accent)s; background: %(soft)s; border-radius: 28px; font-size: 31px; }
+#dropTitle { font-size: 17px; font-weight: 600; }
 QSpinBox, QLineEdit, QComboBox { color: %(text)s; background: %(field)s; padding: 8px; border: 1px solid %(line)s; border-radius: 7px; min-width: 72px; }
 QSpinBox:focus,QLineEdit:focus,QComboBox:focus { border-color: %(accent)s; }
 QTableWidget { background: %(field)s; alternate-background-color: %(panel)s; border: 1px solid %(line)s; border-radius: 7px; selection-background-color: %(soft)s; selection-color: %(text)s; font-size: 12px; }
@@ -336,6 +447,16 @@ QSplitter::handle { background: %(bg)s; }
 QScrollBar:vertical { background: %(field)s; width: 9px; }
 QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-height: 25px; }
 """%t)
+        self.theme_button.setText("다크 모드" if t is LIGHT else "라이트 모드")
+        for name, _, kind in NAV:
+            pixmap = QPixmap(42,42)
+            pixmap.fill(Qt.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.Antialiasing)
+            icon(painter,kind,t["text"],1,1,40)
+            painter.end()
+            self.nav_buttons[name].setIcon(QIcon(pixmap))
+            self.nav_buttons[name].setIconSize(QSize(19,19))
         for card in self.findChildren(ActionCard):card.update()
     def open_palette(self):
         # In-app shortcut only. No global input hooks, background capture or browser downloads.
@@ -384,7 +505,7 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
         if unsupported:
             self.show_error("지원하지 않는 입력: "+", ".join(unsupported[:3]))
         if valid:
-            self.sources=valid;self.count.setText(f"{len(valid)} selected")
+            self.sources=valid;self.count.setText(f"{len(valid)}개 선택")
             info=", ".join(p.name for p in valid[:3])+(f" 외 {len(valid)-3}개" if len(valid)>3 else "")
             self.drop.detail.setText(info);self.convert_selected.setText("선택 · "+info);self.footer.setText(f"{len(valid)}개 파일 선택됨")
     def require(self,one=False,allowed=None):
@@ -394,16 +515,20 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
         return list(self.sources)
     def choose_model(self):
         name,_=QFileDialog.getOpenFileName(self,"승인된 OCR 모델 설정","","JSON (*.json)")
-        if name:self.model=name;self.model_label.setText(Path(name).name+" · 로컬 모델 설정")
+        if name:self.desktop.settings.setValue("model",name);self.model=name;self.model_label.setText(Path(name).name+" · 로컬 모델 설정")
     def choose_font(self):
         name,_=QFileDialog.getOpenFileName(self,"승인된 TrueType 글꼴","","TrueType (*.ttf)")
-        if name:self.font_path=name;self.font_label.setText(Path(name).name)
+        if name:self.desktop.settings.setValue("font_path",name);self.font_path=name;self.font_label.setText(Path(name).name)
     def save(self,ext,hint="result"):
         path,_=QFileDialog.getSaveFileName(self,"새 파일로 저장",hint+ext,ext.upper()+" (*"+ext+")")
         if not path:return None
         p=Path(path)
         if p.suffix.lower()!=ext:return p.with_suffix(ext)
         return p
+    def submit_output(self,path,title,action):
+        key = self.submit(title, action)
+        self.outputs[key] = path
+
     def submit(self,title,action):
         key=self.queue.submit(title,action);self.footer.setText(title+" · 대기열에 추가");self.refresh_queue();return key
     def run_images(self,ext):
@@ -411,20 +536,20 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
             files=self.require(allowed=IMAGE_EXTS);quality=self.quality.value();mx=self.max_width.value() or None;my=self.max_height.value() or None
             if len(files)==1:
                 out=self.save("."+ext,files[0].stem+"_converted")
-                if out:self.submit(f"{ext.upper()} · {files[0].name}",lambda:image_convert(files[0],out,quality,mx,my))
+                if out:self.submit_output(out,f"{ext.upper()} · {files[0].name}",lambda:image_convert(files[0],out,quality,mx,my))
             else:
                 folder=QFileDialog.getExistingDirectory(self,"새 결과 저장 위치")
                 if not folder:return
                 outputs=[Path(folder)/(p.stem+"_converted."+ext) for p in files]
                 if len({str(p).casefold() for p in outputs})!=len(outputs) or any(p.exists() for p in outputs):raise ToolError("출력 이름 충돌. 새 폴더를 선택하세요.")
-                for src,dst in zip(files,outputs):self.submit(f"{ext.upper()} · {src.name}",lambda s=src,d=dst:image_convert(s,d,quality,mx,my))
+                for src,dst in zip(files,outputs):self.submit_output(dst,f"{ext.upper()} · {src.name}",lambda s=src,d=dst:image_convert(s,d,quality,mx,my))
         self.safety_call(work)
     def run_pdf(self):
         def work():
             files=self.require(allowed=IMAGE_EXTS|{".pdf"});arepdf=all(x.suffix.lower()==".pdf" for x in files)
             if not arepdf and any(x.suffix.lower()==".pdf" for x in files):raise ToolError("이미지와 PDF는 각각 먼저 선택하세요.")
             out=self.save(".pdf",files[0].stem+"_combined")
-            if out:self.submit("PDF 합치기",lambda:pdf_export(files,out) if arepdf else images_to_pdf(files,out))
+            if out:self.submit_output(out,"PDF 합치기",lambda:pdf_export(files,out) if arepdf else images_to_pdf(files,out))
         self.safety_call(work)
     def run_pdf_edit(self):
         from PySide6.QtWidgets import QDialog,QFormLayout,QDialogButtonBox
@@ -437,7 +562,7 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
             controls=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel);controls.accepted.connect(dlg.accept);controls.rejected.connect(dlg.reject);frm.addRow(controls)
             if dlg.exec()!=QDialog.DialogCode.Accepted:return
             ps=parse_pages(pages.text());rot=int(rotation.currentText());comp=compress.isChecked();out=self.save(".pdf",src.stem+"_edited")
-            if out:self.submit("PDF 편집",lambda:pdf_export([src],out,ps,rot,comp))
+            if out:self.submit_output(out,"PDF 편집",lambda:pdf_export([src],out,ps,rot,comp))
         self.safety_call(work)
     def run_pdf_images(self):
         from PySide6.QtWidgets import QInputDialog
@@ -453,7 +578,7 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
     def run_zip_create(self):
         def work():
             files=self.require();out=self.save(".zip","archive")
-            if out:self.submit("ZIP 압축",lambda:create_zip(files,out))
+            if out:self.submit_output(out,"ZIP 압축",lambda:create_zip(files,out))
         self.safety_call(work)
     def run_unzip(self):
         def work():
@@ -461,36 +586,143 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
             folder=QFileDialog.getExistingDirectory(self,"새 폴더를 만들 상위 위치")
             if folder:self.submit("ZIP 해제",lambda:extract_zip(src,Path(folder)/(src.stem+"_extracted")))
         self.safety_call(work)
-    def run_extract(self,fmt,docx_only=False):
+    def selected_output(self):
+        rows = self.queue_table.selectionModel().selectedRows()
+        if len(rows) == 1:
+            key = self.queue_table.item(rows[0].row(), 0).data(Qt.UserRole)
+            path = self.outputs.get(key)
+            if (path and self.queue.jobs[key].state == "complete"
+                    and not path.is_symlink() and path.is_file()):
+                return path.absolute()
+        self.show_error("결과 파일이 하나인 완료 작업 한 건을 선택하세요.")
+        return None
+
+    def reveal_output(self):
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        path = self.selected_output()
+        if not path:
+            return
+        if sys.platform == "win32":
+            import subprocess
+            try:
+                subprocess.Popen(["explorer.exe", "/select,", str(path)])
+                return
+            except OSError:
+                pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+
+    def register_ecm(self):
+        path = self.selected_output()
+        if not path:
+            return
+        menu = ecm.registration_menu(path)
+        if not menu:
+            QMessageBox.information(self, "ECM 등록",
+                "사용 가능한 ECM 메뉴를 하나로 확인하지 못했습니다. 파일 위치를 엽니다. "
+                "탐색기에서 우클릭한 뒤 사내 등록 메뉴를 확인하세요.")
+            self.reveal_output()
+            return
+        name, verb = menu
+        question = QMessageBox(self)
+        question.setTextFormat(Qt.PlainText)
+        question.setWindowTitle("ECM 등록 요청")
+        question.setText(f"{path}\n\nWindows의 ‘{name}’ 메뉴를 실행할까요? "
+                         "사내 프로그램이 이 파일을 즉시 전송할 수 있습니다.")
+        question.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        question.setDefaultButton(QMessageBox.No)
+        if question.exec() == QMessageBox.Yes:
+            def send():
+                if not path.is_file() or path.is_symlink():
+                    raise ToolError("결과 파일을 확인하세요.")
+                ecm.invoke_menu(verb)
+                self.footer.setText("ECM 메뉴 실행 요청 · 등록 여부는 사내 프로그램에서 확인하세요.")
+            self.safety_call(send)
+
+    def run_extract(self, fmt, docx_only=False):
         def work():
-            src=self.require(True,{".docx"} if docx_only else IMAGE_EXTS|{".pdf",".docx",".txt"})[0]
-            model=self.model;out=self.save("."+fmt,src.stem+"_extracted")
-            if not out:return
-            def action():
-                spans=extract(src,model)
-                if fmt=="txt":save_text(spans,out)
-                elif fmt=="json":save_spans(spans,out)
-                else:export_workbook(spans,out,src)
-            self.submit("문서 추출 · "+fmt.upper(),action)
+            searchable = fmt == "pdf"
+            allowed = IMAGE_EXTS | {".pdf"}
+            if not searchable:
+                allowed = {".docx"} if docx_only else allowed | {".docx", ".txt"}
+            files = self.require(allowed=allowed)
+            model, font = self.model, self.font_path
+            force = self.force_pdf.isChecked() and not searchable
+            if not model and (searchable or any(p.suffix.lower() in IMAGE_EXTS for p in files)
+                              or (force and any(p.suffix.lower()==".pdf" for p in files))):
+                self.desktop.restore()
+                self.navigate("OCR")
+                raise ToolError("문서 OCR에서 승인된 모델 JSON을 먼저 선택하세요.")
+            suffix = "_searchable" if searchable else "_extracted"
+            if len(files) == 1:
+                dst = self.save("."+fmt, files[0].stem+suffix)
+                if not dst:
+                    return
+                outputs = [dst]
+            else:
+                folder = QFileDialog.getExistingDirectory(self, "새 결과 저장 위치")
+                if not folder:
+                    return
+                outputs = [Path(folder)/(src.stem+suffix+"."+fmt) for src in files]
+                if len({str(p).casefold() for p in outputs}) != len(outputs) or any(
+                        p.exists() or p.is_symlink() for p in outputs):
+                    raise ToolError("출력 이름 충돌. 파일 이름이나 저장 위치를 확인하세요.")
+
+            def convert(src, out):
+                spans = extract(src, model, force_pdf=force)
+                if searchable:
+                    export_searchable_pdf(src, out, spans, font)
+                elif fmt == "txt":
+                    save_text(spans, out)
+                elif fmt == "json":
+                    save_spans(spans, out)
+                else:
+                    export_workbook(spans, out, src)
+
+            for src, out in zip(files, outputs):
+                self.submit_output(out, fmt.upper()+" · "+src.name, lambda s=src,d=out: convert(s,d))
         self.safety_call(work)
+
     def run_searchable(self):
+        self.run_extract("pdf")
+    def clipboard_ocr(self):
+        if not self.model:
+            self.navigate("OCR")
+            self.show_error("승인된 모델 JSON을 선택하세요.")
+            return
+        image = QApplication.clipboard().image()
+        if image.isNull() or image.width()*image.height() > 60_000_000:
+            self.show_error("클립보드에 지원되는 이미지가 없습니다.")
+            return
+        self.run_invoice(image.copy())
+
+    def run_invoice(self, clipboard=None):
+        # QPushButton.clicked may supply a boolean.
+        if isinstance(clipboard, bool):
+            clipboard = None
         def work():
-            src=self.require(True,IMAGE_EXTS|{".pdf"})[0];model=self.model;font=self.font_path
-            if not model:raise ToolError("OCR 모델 JSON 선택이 필요합니다.")
-            out=self.save(".pdf",src.stem+"_searchable")
-            if out:self.submit("검색 가능 PDF",lambda:export_searchable_pdf(src,out,extract(src,model),font))
-        self.safety_call(work)
-    def run_invoice(self):
-        def work():
-            src=self.require(True,IMAGE_EXTS|{".pdf",".docx",".txt"})[0];model=self.model
+            src = (Path("clipboard.png") if clipboard is not None else
+                   self.require(True,IMAGE_EXTS|{".pdf",".docx",".txt"})[0])
+            model=self.model
+            self.navigate("Invoice", False)
+            force=self.force_pdf.isChecked()
             self.current_review=None;self.export_review_button.setEnabled(False);self.review_status.setText("후보 분석 대기 중…")
             for t in (self.source_table,self.field_table,self.review_table,self.items_table):t.setRowCount(0)
             self.preview.reset("처리 중…")
             def action():
                 try:
-                    spans=extract(src,model);result=recognize(spans);pic=None
+                    if clipboard is not None:
+                        from PIL.ImageQt import fromqimage
+                        im = fromqimage(clipboard)
+                        spans = read_scan(im, ocr_engine(model))
+                        if not spans:
+                            raise ToolError("인식된 글자가 없습니다.")
+                    else:
+                        spans = extract(src,model,force_pdf=force)
+                    result=recognize(spans);pic=None
                     if src.suffix.lower() in IMAGE_EXTS:
-                        im=open_image(src);im.thumbnail((800,1000));buf=io.BytesIO();im.save(buf,"PNG");pic=buf.getvalue()
+                        if clipboard is None:im=open_image(src)
+                        im.thumbnail((800,1000));buf=io.BytesIO();im.save(buf,"PNG");pic=buf.getvalue()
                     elif src.suffix.lower()==".pdf":
                         import pypdfium2 as pdfium
                         ordinary_pdf(src);d=pdfium.PdfDocument(src)
@@ -512,7 +744,7 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
         if error:self.review_status.setText("분석 실패 · 확인 필요");self.preview.reset(error);return
         self.current_review=(src,spans,result);self.export_review_button.setEnabled(True)
         self.review_status.setText(f"검토 {len(result['review'])}건 · 후보 {len(result['fields'])}개")
-        fill_table(self.source_table,[(s.page,s.text,f"{s.x0:.0f},{s.y0:.0f} · {s.x1:.0f},{s.y1:.0f}",s.source) for s in spans])
+        fill_table(self.source_table,[(s.page,s.text,f"{s.x0:.0f},{s.y0:.0f} · {s.x1:.0f},{s.y1:.0f}",s.source,s.first_text or "") for s in spans])
         names={"approval_no":"승인번호","issue_date":"작성일","supplier_id":"공급자 사업자번호","buyer_id":"공급받는자 사업자번호","supplier_name":"공급자 상호","buyer_name":"공급받는자 상호","supply":"공급가액","tax":"세액","total":"합계금액"}
         fill_table(self.field_table,[(names.get(k,k),f.raw,"원문" if f.confidence is None else f"{f.confidence:.1%}",f.page) for k,f in result["fields"].items()])
         fill_table(self.review_table,[(names.get(k,k),reason) for k,reason in result["review"]])
@@ -523,7 +755,8 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
     def export_review(self):
         if not self.current_review:return
         src,spans,result=self.current_review;out=self.save(".xlsx",src.stem+"_review")
-        if out:self.submit("검토 Excel 내보내기",lambda:export_workbook(spans,out,src))
+        if out:
+            self.submit_output(out, "검토 Excel 내보내기",lambda:export_workbook(spans,out,src))
     def cancel_selected(self):
         for row in {x.row() for x in self.queue_table.selectedIndexes()}:
             item=self.queue_table.item(row,0)
@@ -533,6 +766,11 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
         jobs=list(self.queue.jobs.values());counts=Counter(j.state for j in jobs)
         self.queue_summary.setText(f"작업 {len(jobs)}건 · 완료 {counts['complete']} · 대기 {counts['queued']}")
         self.home_status.setText(f"완료 {counts['complete']} · 진행 {counts['running']} · 대기 {counts['queued']} · 확인 필요 {counts['failed']}" if jobs else "작업 대기열이 비어 있습니다.")
+        for i, line in enumerate(self.recent):
+            line.setVisible(i < len(jobs))
+            if i < len(jobs):
+                job = jobs[-1-i]
+                line.setText(STATE[job.state]+"     "+line.fontMetrics().elidedText(job.title,Qt.ElideMiddle,540))
         selected={self.queue_table.item(r.row(),0).data(Qt.ItemDataRole.UserRole) for r in self.queue_table.selectedIndexes() if self.queue_table.item(r.row(),0)}
         fill_table(self.queue_table,[(j.title,STATE[j.state],j.detail) for j in jobs])
         for i,j in enumerate(jobs):
@@ -548,15 +786,26 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
             except Empty:break
             change=True
             if state in ("failed","complete"):self.footer.setText(self.queue.jobs[key].title+" · "+STATE[state]+(" · "+detail if detail else ""))
-        if change:self.refresh_queue()
+        if change:
+            self.refresh_queue()
+            if self.desktop.tray and not self.isVisible() and not any(
+                    j.state in ("running","queued") for j in self.queue.jobs.values()):
+                self.desktop.tray.showMessage("SU Document Tools", self.home_status.text())
         while True:
             try:result=self.review_events.get_nowait()
             except Empty:break
             self.display_review(*result)
     def closeEvent(self,event):
-        if any(j.state=="running" for j in self.queue.jobs.values()):
+        if any(j.state in ("queued","running") for j in self.queue.jobs.values()):
             QMessageBox.information(self,"작업 처리 중","작업 완료 후 종료해주세요.");event.ignore();return
+        if self.desktop.tray:
+            self.desktop.tray.hide()
+        if hasattr(self.desktop, "timer"):
+            self.desktop.timer.stop()
+        self.desktop.ring.hide()
         self.timer.stop();self.queue.close();event.accept()
+        if getattr(self, "standalone", False):
+            QApplication.quit()
 
 def configure_application(app):
     available=set(QFontDatabase.families())
@@ -565,6 +814,9 @@ def configure_application(app):
 
 def main():
     enable_offline_guard()
-    app=QApplication([]);configure_application(app);w=Window();w.show()
+    app=QApplication([]);configure_application(app);w=Window();w.standalone=True
+    app.setQuitOnLastWindowClosed(False)
+    if "--background" in sys.argv:w.background()
+    else:w.show()
     return app.exec()
 if __name__=="__main__":raise SystemExit(main())

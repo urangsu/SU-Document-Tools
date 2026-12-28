@@ -25,7 +25,7 @@ class JobQueue:
         with self._lock:
             job=self.jobs.get(key)
             if job and job.state=="queued":
-                job.state="cancelled";self.events.put((key,job.state,""));return True
+                job.action=None;job.state="cancelled";self.events.put((key,job.state,""));return True
         return False
     def _run(self):
         while True:
@@ -40,7 +40,9 @@ class JobQueue:
                 state,detail="complete",""
             except Exception as e:
                 state,detail="failed",str(e)
-            with self._lock:job.state,job.detail=state,detail
+            with self._lock:
+                job.action=None
+                job.state,job.detail=state,detail
             self.events.put((job.id,state,detail));self._jobs.task_done()
     def close(self):
         with self._lock:

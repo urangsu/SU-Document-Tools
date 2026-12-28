@@ -3,7 +3,10 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 import json, re, statistics
 from .safety import ToolError, input_file, ordinary_pdf, atomic_output, IMAGE_EXTS, enable_offline_guard
-from .convert import open_image
+from .convert import open_image, rgb
+from PIL import Image, ImageOps
+from functools import lru_cache
+from math import ceil
 
 @dataclass
 class Span:
@@ -15,6 +18,7 @@ class Span:
     y1:float
     confidence:float|None
     source:str
+    first_text:str|None = None
 
     @property
     def center(self): return (self.y0+self.y1)/2
@@ -93,6 +97,15 @@ def ocr_engine(config):
             if not path.is_absolute(): path=config.parent/path
             params[v]=str(input_file(path,{".onnx"} if k!="dict" else {".txt"}).resolve())
         except (KeyError,TypeError) as e:raise ToolError("OCR requires det, cls, rec, dict local files.") from e
+    # Reuse one session on the serial worker. Reload when any asset changes.
+    assets = [config, *(Path(v) for v in params.values())]
+    signature = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in assets)
+    return _load_engine(signature, tuple(params.items()), json.dumps(data))
+
+@lru_cache(maxsize=1)
+def _load_engine(signature, paths, profile):
+    data = json.loads(profile)
+    params = dict(paths)
     enable_offline_guard()
     try:
         from rapidocr import RapidOCR
@@ -125,7 +138,55 @@ def ocr_image(im, engine, page=1, scale=1.0):
         out.append(Span(page,str(txt),min(xs),min(ys),max(xs),max(ys),float(score),"ocr"))
     return out
 
-def extract(path, config=None):
+def read_scan(image, engine, page=1, scale=1.0):
+    """Keep whole-pass results together so retry boxes never duplicate amounts."""
+    image = rgb(image)
+    spans = ocr_image(image, engine, page, scale)
+
+    def uncertain(items):
+        return not items or statistics.median(s.confidence for s in items) < .85
+
+    def quality(items):
+        return sum(len(s.text.strip()) * s.confidence ** 2 for s in items)
+
+    # Enlarging already legible numbers can split a line into overlapping boxes.
+    if max(image.size) <= 900 and uncertain(spans):
+        larger = image.resize((image.width * 2, image.height * 2), Image.Resampling.LANCZOS)
+        retry = ocr_image(larger, engine, page, scale * 2)
+        if quality(retry) > quality(spans):
+            image, spans, scale = larger, retry, scale * 2
+    if uncertain(spans):
+        contrast = ImageOps.autocontrast(ImageOps.grayscale(image))
+        retry = ocr_image(contrast, engine, page, scale)
+        if quality(retry) > quality(spans):
+            spans = retry
+    # Recheck uncertain horizontal lines without the orientation classifier.
+    # Two margins must agree. Keep the lower confidence for manual review.
+    for s in sorted(spans, key=lambda v: v.confidence)[:16]:
+        if s.confidence >= .85 or s.x1-s.x0 < s.y1-s.y0:
+            continue
+        x,y,r,b = (round(v*scale) for v in (s.x0,s.y0,s.x1,s.y1))
+        if b <= y or r <= x or (r-x)*(b-y) > 1_000_000:
+            continue
+        import numpy as np
+        crops = []
+        for margin in (1, 4):
+            crop = image.crop((max(0,x-margin), max(0,y-margin),
+                               min(image.width,r+margin), min(image.height,b+margin)))
+            crops.append(np.asarray(crop)[:,:,::-1].copy())
+        try:
+            check = engine.recognize_txt(crops)
+        except Exception:
+            # Optional refinement must never discard a successful first pass.
+            continue
+        if (check.txts and len(check.txts)==2 and check.txts[0].strip()
+                and check.txts[0]==check.txts[1] and min(check.scores) >= .90):
+            if s.text != check.txts[0]:
+                s.first_text = s.text
+                s.text = check.txts[0]
+    return spans
+
+def extract(path, config=None, *, force_pdf=False):
     src=input_file(path,IMAGE_EXTS|{".pdf",".txt",".docx"})
     if src.suffix.lower()==".docx":
         from .docx import docx_spans
@@ -133,27 +194,40 @@ def extract(path, config=None):
     if src.suffix.lower()==".txt":
         t=src.read_text(encoding="utf-8-sig")
         return [Span(1,s,0,i*15,max(1,len(s))*8,i*15+12,None,"plain_text") for i,s in enumerate(t.splitlines()) if s.strip()]
-    if src.suffix.lower() in IMAGE_EXTS: return ocr_image(open_image(src),ocr_engine(config))
-    spans=pdf_spans(src)
+    if src.suffix.lower() in IMAGE_EXTS:
+        result = read_scan(open_image(src), ocr_engine(config))
+        if not result:
+            raise ToolError("인식된 글자가 없습니다. 이미지와 모델 언어를 확인하세요.")
+        return result
+    spans=[] if force_pdf else pdf_spans(src)
     page_count=len(ordinary_pdf(src).pages)
     existing={s.page for s in spans}
     missing=set(range(1,page_count+1))-existing
     if missing:
         if not config: raise ToolError("Some PDF pages have no text layer. Approved local OCR models required.")
         import pypdfium2 as pdfium
-        engine=ocr_engine(config);doc=pdfium.PdfDocument(src);scale=200/72
+        engine=ocr_engine(config);doc=pdfium.PdfDocument(src)
         try:
             for n in sorted(missing):
                 page=doc[n-1]
                 try:
                     w,h=page.get_size()
-                    if w*h*scale*scale>60_000_000:raise ToolError("OCR render exceeds pixel limit.")
+                    scale = next((dpi/72 for dpi in (300, 250, 200)
+                                  if ceil(w*dpi/72)*ceil(h*dpi/72) <= 60_000_000), None)
+                    if scale is None:raise ToolError("OCR render exceeds pixel limit.")
                     bitmap=page.render(scale=scale)
-                    try: spans.extend(ocr_image(bitmap.to_pil().copy(),engine,n,scale))
+                    try:
+                        found = read_scan(bitmap.to_pil().copy(),engine,n,scale)
+                        for span in found:
+                            span.x1 = min(w, span.x1)
+                            span.y1 = min(h, span.y1)
+                        spans.extend(found)
                     finally:bitmap.close()
                 finally:page.close()
         finally:doc.close()
-    return spans
+        if not spans:
+            raise ToolError("PDF에서 인식된 글자가 없습니다.")
+    return sorted(spans, key=lambda span: span.page)
 
 def save_text(spans,dst):
     with atomic_output(dst) as tmp:

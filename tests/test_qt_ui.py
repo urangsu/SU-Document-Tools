@@ -37,8 +37,9 @@ class QtUiTests(unittest.TestCase):
             QTest.mouseClick(b,Qt.MouseButton.LeftButton)
             self.assertEqual(self.w.selected_page,name)
             self.assertIs(self.w.stack.currentWidget(),self.w.pages[name])
-        self.w.toggle_theme();self.assertEqual(self.w.theme["bg"],"#F2F5F6")
+        self.assertEqual(self.w.theme["bg"],"#FFFFFF")
         self.w.toggle_theme();self.assertEqual(self.w.theme["bg"],"#141920")
+        self.w.toggle_theme();self.assertEqual(self.w.theme["bg"],"#FFFFFF")
     def test_conversion_click_and_queue(self):
         from PIL import Image
         source=self.d/"synthetic.png";Image.new("RGB",(40,30),(60,120,200)).save(source)
@@ -87,5 +88,79 @@ class QtUiTests(unittest.TestCase):
         self.assertAlmostEqual(self.w.pages["Convert"].graphicsEffect().opacity(),1.0,places=2)
         card=self.w.findChild(ActionCard,"card_cvwebp");card.animate(1.0);QTest.qWait(240)
         self.assertAlmostEqual(card.hover,1.,places=2)
+
+    def test_ring_batch_background(self):
+        from PySide6.QtCore import QPoint
+        from su_document_tools.radial import segment
+        self.assertEqual([segment(*xy) for xy in [(0,-125),(125,0),(0,125),(-125,0),(0,0)]],
+                         [0,2,4,6,-1])
+        files = [self.d/"one.txt", self.d/"two.txt"]
+        for f in files:
+            f.write_text(f.stem)
+        self.w.select_files(files)
+        ring = self.w.desktop.ring
+        ring.popup(QPoint(400,400))
+        QTest.qWait(20)
+        self.assertFalse(ring.grab().isNull())
+        with patch("su_document_tools.qt_ui.QFileDialog.getExistingDirectory", return_value=str(self.d)):
+            QTest.mouseClick(ring, Qt.LeftButton, pos=QPoint(184,60))
+        self.w.background()
+        self.assertTrue(self.wait_until(lambda:len(self.w.outputs)==2 and all(
+            job.state=="complete" for job in self.w.queue.jobs.values())))
+        for f in files:
+            self.assertIn(f.stem, (self.d/(f.stem+"_extracted.txt")).read_text(encoding="utf-8-sig"))
+        self.w.desktop.restore()
+        self.w.replace_files([])
+        self.assertFalse(self.w.sources)
+
+    def test_clipboard_image_is_in_memory(self):
+        from PySide6.QtGui import QImage
+        from su_document_tools.extract import Span
+        image = QImage(110,70,QImage.Format_RGB32)
+        image.fill(Qt.white)
+        self.app.clipboard().setImage(image)
+        self.w.model="test"
+        with patch("su_document_tools.qt_ui.ocr_engine"), patch(
+                "su_document_tools.qt_ui.read_scan", return_value=[
+                    Span(1,"금액",1,2,3,4,.5,"ocr","원본")]):
+            self.w.clipboard_ocr()
+            self.assertTrue(self.wait_until(lambda:self.w.current_review is not None))
+            self.assertEqual(self.w.source_table.item(0,4).text(), "원본")
+        self.app.clipboard().clear()
+
+    def test_shortcut_release_opens_once(self):
+        from unittest.mock import MagicMock
+        ctrl = self.w.desktop
+        ctrl.api = MagicMock()
+        ctrl.api.GetForegroundWindow.return_value = 123
+        ctrl.api.GetAsyncKeyState.side_effect = [32768,32768,0,0]
+        with patch.object(ctrl.combo,"currentIndex",return_value=0), patch(
+                "su_document_tools.radial.QApplication.queryKeyboardModifiers",
+                return_value=Qt.ControlModifier), patch.object(ctrl.ring,"popup") as show, patch(
+                "su_document_tools.radial.explorer_files",return_value=[]):
+            for _ in range(4):
+                ctrl.poll()
+            show.assert_called_once()
+
+    def test_ecm_requires_single_menu_and_confirmation(self):
+        from unittest.mock import MagicMock
+        from PySide6.QtWidgets import QMessageBox
+        from su_document_tools import ecm
+        verb = MagicMock()
+        verb.Name = "ECM 올리기 "
+        self.assertIsNone(ecm.match_menu([verb,verb]))
+        self.assertIsNone(ecm.match_menu([MagicMock(Name="ECM 삭제")]))
+        out = self.d/"결과.txt"
+        self.w.submit_output(out,"TXT",lambda:out.write_text("example"))
+        self.assertTrue(self.wait_until(lambda:all(j.state=="complete" for j in self.w.queue.jobs.values())))
+        self.w.refresh_queue()
+        self.w.queue_table.selectRow(0)
+        self.assertEqual(self.w.selected_output(),out)
+        with patch.object(ecm,"registration_menu",return_value=ecm.match_menu([verb])), patch.object(
+                QMessageBox,"exec",side_effect=[QMessageBox.No,QMessageBox.Yes]):
+            self.w.register_ecm()
+            verb.DoIt.assert_not_called()
+            self.w.register_ecm()
+            verb.DoIt.assert_called_once()
 
 if __name__=="__main__":unittest.main()

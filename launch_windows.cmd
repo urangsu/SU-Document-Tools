@@ -11,5 +11,9 @@ if not exist ".venv\Scripts\python.exe" (
 if errorlevel 1 (
   ".venv\Scripts\python.exe" -m su_document_tools.gui
 ) else (
-  ".venv\Scripts\python.exe" -m su_document_tools.qt_ui
+  if /I "%~1"=="--background" (
+    start "" ".venv\Scripts\pythonw.exe" -m su_document_tools.qt_ui --background
+  ) else (
+    ".venv\Scripts\python.exe" -m su_document_tools.qt_ui
+  )
 )

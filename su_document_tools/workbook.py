@@ -71,8 +71,8 @@ def export_workbook(spans,dst,filename):
             for f in options:append(candidates,[doc_id,k,f.raw,f.page,str(f.box),f.confidence,"후보 선택" if f==fields.get(k) else "대안 후보"])
     if len(docs)>1:
         for k,reason in result["review"]:append(review,[k,reason,"",None,"",None,"",""])
-    raw=wb.create_sheet("원본좌표");append(raw,["페이지","원본값","x0","y0","x1","y1","신뢰도","추출방식"])
-    for s in spans:append(raw,[s.page,s.text,s.x0,s.y0,s.x1,s.y1,s.confidence,s.source])
+    raw=wb.create_sheet("원본좌표");append(raw,["페이지","인식값","x0","y0","x1","y1","신뢰도","추출방식","재인식 전 값"])
+    for s in spans:append(raw,[s.page,s.text,s.x0,s.y0,s.x1,s.y1,s.confidence,s.source,s.first_text])
     for p in sorted({s.page for s in spans}):
         ws=wb.create_sheet(f"논리구역{p:03}" if any(s.source=="docx_logical" for s in spans) else f"P{p:03}")
         starts,matrix=build_grid([s for s in spans if s.page==p])

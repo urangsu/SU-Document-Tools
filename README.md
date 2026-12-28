@@ -1,8 +1,33 @@
-# SU Document Tools (prototype 0.2.0)
+# SU Document Tools (prototype 0.3.0)
 
 기획재무 Windows 업무용 오프라인 문서 변환·OCR 검토 도구. 기존 SU OCR V1은 원상태로 보존하며, 이 프로젝트는 **별도 독립 프로토타입**입니다. 회사 문서·모델·실제 인식 결과는 저장소에 포함하지 않습니다.
 
-## 실행 (승인된 환경에서만)
+## 0.3 · Windows 빠른 시작
+
+1. 회사 승인 wheelhouse에 Qt, RapidOCR, ONNX Runtime 및 탐색기 연동용 pywin32와 의존 패키지를 준비합니다. 별도 가상환경을 만든 뒤 프로젝트 루트에서 아래 명령으로 설치합니다. 기존 SU OCR V1 설치와 모델을 덮어쓰지 않습니다.
+
+   ```powershell
+   py -3.14 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install --no-index --find-links C:\ApprovedWheelhouse --no-build-isolation ".[qt,ocr,explorer]"
+   .\launch_windows.cmd
+   ```
+
+2. **문서 OCR**에서 [승인 모델 JSON](docs/OCR_VALIDATION.md)과 한글 검색 PDF용 TTF를 선택합니다. 모델과 글꼴 경로, 단축키를 사용자별 Qt 설정에 저장합니다. 일반 텍스트 PDF와 DOCX 추출은 모델 없이 가능합니다.
+3. 파일을 홈에 놓거나 탐색기에서 **Ctrl + 왼쪽 클릭**합니다. 왼쪽 아래에서 Ctrl, Ctrl+Shift, Shift, Alt 또는 끄기를 선택합니다. Windows 앱 실행 중에만 전역으로 작동하고 원래 클릭도 전달됩니다. 탐색기에서는 클릭 후 선택된 파일이 대상입니다. 선택이 해제되거나 읽히지 않으면 작업 선택 후 파일을 지정합니다. 다른 앱의 링크 열기 등과 충돌하면 조합을 변경하세요.
+4. 원형 메뉴에서 클릭 또는 방향키와 Enter로 선택합니다. 가운데와 Esc는 닫기입니다. 여러 파일을 지정해 TXT, JSON, Excel, 검색 PDF를 만들면 저장할 폴더를 한 번 고르고 파일별로 처리합니다. 앱 안에서 Ctrl+V로 승인된 이미지를 붙여넣어 메모리에서 검토할 수도 있습니다.
+5. **백그라운드로**를 누르거나 다음 실행부터 `launch_windows.cmd --background`를 사용합니다. 트레이에서 열기, 원형 메뉴, 종료를 선택합니다. 트레이가 없으면 최소화합니다. 창의 X는 종료이며 작업 도중에는 종료가 보류됩니다. 재부팅 후 대기열은 복원되지 않습니다. Tk 대체 화면에서는 Qt 전용 기능을 사용할 수 없습니다.
+
+### ECM 등록
+
+**작업 대기열 → 완료된 단일 파일 작업 한 건 선택 → ECM 등록…** 순서로 실행합니다. pywin32로 해당 파일에 Windows가 제공하는 실제 메뉴를 조회합니다. ‘ECM 올리기’, ‘ECM 컨텐츠 등록’, ‘ECM 콘텐츠 등록’ 중 하나만 발견되고 사용자가 파일 경로와 메뉴를 확인한 경우에만 그 메뉴 실행을 요청합니다. 사내 프로그램이 즉시 전송할 수 있으므로 승인된 결과만 선택하세요. **완료**는 로컬 변환 상태입니다. 등록 결과와 문서번호는 ECM에서 별도로 확인해야 합니다.
+
+메뉴가 없거나 여러 개이거나 회사 확장 프로그램이 탐색기 안에서만 노출되면 파일 위치를 엽니다. Windows 11에서는 우클릭 → 더 많은 옵션 표시도 확인하세요. 이 앱은 우클릭 명령을 등록하거나 임의의 localhost 주소로 파일을 전송하지 않습니다. 메뉴 방식으로 연동할 수 없다면 담당자에게 공식 호출 규격, 필수 분류·권한 항목과 성공 응답 예시를 요청하세요.
+
+### 디자인 참고
+
+[Filee](https://github.com/KnifeLemon/Filee/tree/9b9653c)의 한국어 홈, 원형 툴바 및 DonutGeometry를 참고해 Qt로 구현했습니다. [MIT 고지](docs/Filee-LICENSE.txt)를 포함합니다.
+
+## 기본 설치 (승인된 환경에서만)
 
 - Python 3.12+ 및 승인된 오프라인 wheel 준비. 목표는 Windows 11 / Python 3.14이며 실제 Windows 배포는 아직 확인하지 않았습니다.
 - 승인된 wheel 디렉터리의 의존성을 설치한 뒤 프로젝트 루트에서 실행합니다. 인터넷에서 패키지나 모델을 자동 다운로드하지 않습니다.
@@ -27,7 +52,7 @@ py -3.14 -m venv .venv
 - 홈·변환·문서 OCR·세금계산서 검토·대기열, 라이트/다크, 180ms hover·210ms 화면 전환.
 - 드래그 앤 드롭(로컬 파일만), Ctrl+O 선택, Ctrl+K 빠른 작업 팔레트, Tab/Enter 키 조작·ESC 닫기.
 - 이미지 품질·가로/세로 최대 크기, PDF 페이지 선택·회전·압축, ZIP, DOCX 텍스트.
-- 백그라운드 작업 진행 상태, 완료/실패·대기 중 취소. 전역 핫키·Explorer 훅 및 실행 중 강제취소는 아직 없음.
+- 백그라운드 작업 진행 상태, 완료/실패·대기 중 취소. 실행 중 강제 취소는 지원하지 않음.
 - 원문 좌표와 첫 페이지 미리보기, 후보 필드/검산/품목 탭, Excel 내보내기.
 - Linux Qt offscreen 실제 앱에서 파일 drop, WEBP 생성 확인, 일반 PDF의 7개 후보값 인식 및 Excel 내보내기까지 검증. Windows 11 실제 화면은 별도 검증 필요. OCR 모델 검증은 아래 참고.
 
@@ -46,7 +71,7 @@ Qt 오프라인 wheelhouse에 PySide6-Essentials 6.10.2, shiboken6 및 필요한
 | DOCX 문단·표의 텍스트 논리구조 | 구현; synthetic 테이블 테스트. 실제 시각적 페이지/서식 변환 아님 |
 | TXT/좌표 JSON, Excel 내보내기 | 구현; synthetic 테스트 |
 | 세금계산서 형태 후보 검색, 공급가액/세액/합계 검산, 사업자번호 체크, 품목/저신뢰 검토 | 별도 공급자/구매자 역할, 품목 열, 복수 승인번호 페이지 분리, 충돌 보존; 자동 승인 없음 |
-| OCR 검색 PDF | 이미지 및 일반 PDF에 보이지 않는 OCR 텍스트층 추가 구현; synthetic ASCII 추출 확인. 비 ASCII는 승인 Unicode TTF 필요. 한글 OCR은 별도 합성 이미지 확인, 검색 PDF 내 한글 텍스트층 및 회전/crop는 추가 검증 필요 |
+| OCR 검색 PDF | 이미지 및 일반 PDF에 보이지 않는 OCR 텍스트층 추가 구현; synthetic ASCII 추출 확인. 비 ASCII는 승인 Unicode TTF 필요. 합성 한글 PNG와 스캔 PDF 검색 확인, 회전/crop는 추가 검증 필요 |
 | 로컬 RapidOCR 어댑터 | 모델 경로 강제, 파일 누락 시 실패. RapidOCR 3.10 / PP-OCRv5 한글·중문 프로필 실제 합성 이미지 검증 |
 | Qt 네이티브 UI + Tk fallback, 백그라운드 단일 대기열, 대기 중 취소 | Qt offscreen 실행·렌더·작업 테스트 확인; Windows 실기기 테스트 필요 |
 | DOCX/PDF 고품질 왕복, 글로벌 드래그 도넛/트레이, 양식 일반화 | 다음 단계. 아래 상세 설계 참고 |
