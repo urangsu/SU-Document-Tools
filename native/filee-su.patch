@@ -1,0 +1,254 @@
+diff --git a/src/Filee.App/App.axaml.cs b/src/Filee.App/App.axaml.cs
+index 7ff5a5e..4cc97e1 100644
+--- a/src/Filee.App/App.axaml.cs
++++ b/src/Filee.App/App.axaml.cs
+@@ -210,6 +210,11 @@ private void Start(IClassicDesktopStyleApplicationLifetime desktop)
+                 var files = platform.IsFileManagerAt(e.X, e.Y)
+                     ? (OperatingSystem.IsMacOS() ? await Task.Run(platform.GetFileManagerSelection) : platform.GetFileManagerSelection())
+                     : (IReadOnlyList<string>)[];
++                if (files.Count == 0 && e.Gesture?.Modifiers == Filee.Core.Settings.ModifierKeys.Ctrl)
++                {
++                    AppHost.Get<WindowService>().ShowMain("home");
++                    return;
++                }
+                 if (files.Count > 0)
+                 {
+                     radial.ShowForFiles(e.X, e.Y, files);
+diff --git a/src/Filee.App/Services/PresetAvailability.cs b/src/Filee.App/Services/PresetAvailability.cs
+index be7f964..5ff468f 100644
+--- a/src/Filee.App/Services/PresetAvailability.cs
++++ b/src/Filee.App/Services/PresetAvailability.cs
+@@ -134,6 +134,8 @@ public PresetJudgement Judge(Preset preset)
+     private PresetJudgement Evaluate(Preset preset, IReadOnlyList<FileFormat> formats,
+         Func<RoutePlanner> installedPlanner, Func<Func<RoutePlanner, bool>, EnginePackageState?> packageEnabling)
+     {
++        if (preset.Id is "su-ocr" or "su-txt" or "su-excel" or "su-ecm")
++            return new(PresetUse.Usable, null);
+         if (preset.IsCopyToFolder)
+             return new(PresetUse.Usable, null);
+         // A custom upscaling model (#1869) that isn't added on this computer, or whose files are gone.
+diff --git a/src/Filee.App/Services/Triggers/QueuedGlobalHook.cs b/src/Filee.App/Services/Triggers/QueuedGlobalHook.cs
+index 3ccfd07..19ec4f7 100644
+--- a/src/Filee.App/Services/Triggers/QueuedGlobalHook.cs
++++ b/src/Filee.App/Services/Triggers/QueuedGlobalHook.cs
+@@ -23,6 +23,9 @@ internal sealed class QueuedGlobalHook(IGlobalHookProvider? provider = null) : G
+     /// </summary>
+     public Func<KeyCode, EventMask, bool>? HoldBack { get; set; }
+ 
++    public Func<EventMask, int, int, bool>? HoldRight { get; set; }
++    private bool _rightHeld;
++
+     protected override void BeforeRun()
+     {
+         if (Interlocked.Exchange(ref _loopStarted, 1) == 0)
+@@ -59,6 +62,18 @@ private bool TryQueue(ref UioHookEvent e)
+ 
+     private bool StaysWithFilee(in UioHookEvent e)
+     {
++        if (e.Type is EventType.MousePressed or EventType.MouseReleased && e.Mouse.Button == MouseButton.Button2)
++        {
++            if (e.Type == EventType.MouseReleased)
++            {
++                var held = _rightHeld;
++                _rightHeld = false;
++                return held;
++            }
++            try { _rightHeld = HoldRight?.Invoke(e.Mask, e.Mouse.X, e.Mouse.Y) == true; }
++            catch (Exception ex) when (ex is not OutOfMemoryException) { _rightHeld = false; }
++            return _rightHeld;
++        }
+         if (e.Type is not (EventType.KeyPressed or EventType.KeyReleased))
+             return false;
+         var code = e.Keyboard.KeyCode;
+diff --git a/src/Filee.App/Services/Triggers/TriggerService.cs b/src/Filee.App/Services/Triggers/TriggerService.cs
+index 444dd2a..a6fddcb 100644
+--- a/src/Filee.App/Services/Triggers/TriggerService.cs
++++ b/src/Filee.App/Services/Triggers/TriggerService.cs
+@@ -18,6 +18,7 @@ public sealed class TriggerService : IDisposable
+ {
+     private readonly IPlatformServices _platform;
+     private readonly ILogger<TriggerService> _log;
++    private volatile TriggerGesture? _suRight;
+     private readonly GestureDetector _detector = new();
+     private readonly string _ownProcess = Process.GetCurrentProcess().ProcessName;
+     private QueuedGlobalHook? _hook;
+@@ -156,6 +157,8 @@ public void Apply(AppSettings settings)
+         if (Trace)
+             _log.LogInformation("Trace: gestures set again ({Count})", settings.Triggers.Count(g => g.Enabled));
+         _detector.Configure(settings.Triggers.Where(g => _platform.SupportsSelectionShortcut || g.Kind is TriggerKind.Drag or TriggerKind.Click).ToList());
++        _suRight = settings.Paused ? null : settings.Triggers.FirstOrDefault(g =>
++            g.Enabled && g.Kind == TriggerKind.Click && g.Button == TriggerMouseButton.Right && g.Modifiers == ModifierKeys.Ctrl);
+         _detector.Paused = settings.Paused;
+         _flipKey = settings.Donut.EffectiveFlipKey(settings.Triggers);
+         _flipWheel = settings.Donut.FlipWithWheel;
+@@ -206,7 +209,10 @@ public void Start()
+             // Background threads: a hook that fails to stop can never keep Filee running after it quits.
+             _hook = _createHook();
+             if (OperatingSystem.IsWindows())
++            {
+                 _hook.HoldBack = HoldsBack;
++                _hook.HoldRight = (mask, x, y) => _suRight is { } g && Map(mask) == ModifierKeys.Ctrl && InScope(g, x, y);
++            }
+             _hook.HookEnabled += (_, _) => { _log.LogInformation("Global input hook started"); NotifyStatus(); };
+             _hook.HookDisabled += (_, _) => { _log.LogInformation("Global input hook stopped"); NotifyStatus(); };
+             _hook.MousePressed += (_, e) =>
+diff --git a/src/Filee.App/Services/WindowService.cs b/src/Filee.App/Services/WindowService.cs
+index eaf55a8..1982dde 100644
+--- a/src/Filee.App/Services/WindowService.cs
++++ b/src/Filee.App/Services/WindowService.cs
+@@ -493,13 +493,53 @@ private void ShowFileeConnectMainWindow(FileeConnectViewModel vm, Filee.App.Serv
+ 
+     public MainWindow? Main => _main;
+ 
++    // Installed next to the SU Python source, independent of the shell's working directory.
++    public void OpenSu(string task, IReadOnlyList<string> files)
++    {
++        if (task is not ("su-home" or "su-ocr" or "su-txt" or "su-excel" or "su-ecm"))
++            return;
++        if ((task is "su-ocr" or "su-ecm") && files.Count != 1)
++        {
++            _ = MessageAsync(null, "이 작업은 파일 한 개를 선택하세요.");
++            return;
++        }
++        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
++        var python = new[] { root, Path.GetFullPath(Path.Combine(root, "..")) }
++            .Select(folder => Path.Combine(folder, ".venv", "Scripts", "pythonw.exe"))
++            .FirstOrDefault(File.Exists);
++        var entry = Path.Combine(root, "su_document_tools", "explorer_entry.py");
++        if (python is null || !File.Exists(entry))
++        {
++            _ = MessageAsync(null, "SU 문서 도구를 찾을 수 없습니다. 배포 폴더와 기존 SU .venv 위치를 확인하세요.");
++            return;
++        }
++        var start = new System.Diagnostics.ProcessStartInfo(python)
++        {
++            WorkingDirectory = root,
++            UseShellExecute = false,
++            ArgumentList = { "-I", entry, "--filee-task", task },
++        };
++        foreach (var file in files)
++            start.ArgumentList.Add(Path.GetFullPath(file));
++        try
++        {
++            using var process = System.Diagnostics.Process.Start(start);
++        }
++        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
++        {
++            _ = MessageAsync(null, "SU 실행 실패 · " + ex.Message);
++        }
++    }
++
+     /// <summary>
+     /// Opens the window of a tool preset (crop, cut a clip, edit pictures, pixelate / blur, the spreadsheet print studio:
+     /// one per workbook, the PDF page editor) on the files. A tool this version doesn't know opens nothing.
+     /// </summary>
+     public void ShowTool(IReadOnlyList<string> files, Preset preset, PixelPoint? near = null)
+     {
+-        if (preset.IsClipTool)
++        if (preset.Id is "su-ocr" or "su-txt" or "su-excel" or "su-ecm")
++            OpenSu(preset.Id, files);
++        else if (preset.IsClipTool)
+             ShowClipWindow(files, preset, near);
+         else if (preset.IsCleanTool)
+             ShowCleanWindow(files, preset, near);
+diff --git a/src/Filee.App/Views/Pages/HomePage.axaml b/src/Filee.App/Views/Pages/HomePage.axaml
+index b7d46d6..9dc558b 100644
+--- a/src/Filee.App/Views/Pages/HomePage.axaml
++++ b/src/Filee.App/Views/Pages/HomePage.axaml
+@@ -78,6 +78,14 @@
+       </StackPanel>
+     </Border>
+ 
++    <StackPanel Orientation="Horizontal" Spacing="8">
++      <Button Classes="accent" Content="SU 문서 도구" Tag="su-home" Click="OnSu" />
++      <Button Content="전체 · 부분 OCR" Tag="su-ocr" Click="OnSu" />
++      <Button Content="TXT" Tag="su-txt" Click="OnSu" />
++      <Button Content="Excel" Tag="su-excel" Click="OnSu" />
++      <Button Content="ECM 등록" Tag="su-ecm" Click="OnSu" />
++    </StackPanel>
++
+     <!-- The queue: files to convert together, in the order shown. Drag a card to change its place; the X takes it out. -->
+     <StackPanel x:Name="QueueArea" IsVisible="{Binding HasQueue}" Spacing="10" DragDrop.AllowDrop="True">
+       <DockPanel>
+diff --git a/src/Filee.App/Views/Pages/HomePage.axaml.cs b/src/Filee.App/Views/Pages/HomePage.axaml.cs
+index f91b96e..f3314a5 100644
+--- a/src/Filee.App/Views/Pages/HomePage.axaml.cs
++++ b/src/Filee.App/Views/Pages/HomePage.axaml.cs
+@@ -144,6 +144,12 @@ private static async Task AddBrowserFilesAsync(WebDrop web)
+     }
+ 
+     /// <summary>The queue's button: the donut opens at the button for the queued files, in the order they are in.</summary>
++    private void OnSu(object? sender, RoutedEventArgs e)
++    {
++        if (sender is Button { Tag: string task } && ViewModel is { } vm)
++            AppHost.Get<WindowService>().OpenSu(task, vm.QueuedPaths.ToList());
++    }
++
+     private void OnConvertQueue(object? sender, RoutedEventArgs e)
+     {
+         if (ViewModel is not { Queue.Count: > 0 } vm)
+diff --git a/src/Filee.Core/Presets/BuiltInData.cs b/src/Filee.Core/Presets/BuiltInData.cs
+index 839d299..0e9c0b1 100644
+--- a/src/Filee.Core/Presets/BuiltInData.cs
++++ b/src/Filee.Core/Presets/BuiltInData.cs
+@@ -54,6 +54,10 @@ public static bool AcceptsFolders(Preset preset) => !preset.IsGroup
+     /// <summary>Creates the default preset list.</summary>
+     public static List<Preset> CreatePresets() =>
+     [
++        new() { Id = "su-ocr", Name = "SU OCR", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
++        new() { Id = "su-excel", Name = "SU Excel", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
++        new() { Id = "su-txt", Name = "SU TXT", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
++        new() { Id = "su-ecm", Name = "ECM 등록", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
+         new() { Id = "to-png", Name = "PNG", TargetFormat = "png" },
+         new() { Id = "to-jpg", Name = "JPG", TargetFormat = "jpg", Image = { Quality = 90 } },
+         new()
+@@ -1007,11 +1011,11 @@ public static List<ToolbarProfile> CreateProfiles()
+         {
+             (List<string> Front, List<string> Back) layout = profile.Id switch
+             {
+-                "images" => (["to-png", "to-jpg", "to-webp", "to-gif", "to-pdf", "merge-pdf", "trace-svg"],
++                "images" => (["su-ocr", "su-txt", "su-excel", "su-ecm", "to-png", "to-jpg", "to-webp", "to-gif", "to-pdf", "merge-pdf", "trace-svg"],
+                     ["tool-crop", "rotate", "remove-background", "merge-images", "compress-image", "half-size", "tool-image-edit", "zip-all"]),
+-                "pdf" => (["to-png", "to-jpg", "to-docx", "to-xlsx", "pdf-slides", "to-txt", "to-hwpx", "to-hwp"],
++                "pdf" => (["su-ocr", "su-txt", "su-excel", "su-ecm", "to-png", "to-jpg", "to-docx", "to-xlsx", "pdf-slides", "to-txt", "to-hwpx", "to-hwp"],
+                     ["pdf-edit", "pdf-split", "merge-pdf", "compress-pdf", "remove-metadata", "to-tiff", "to-html", "zip-all"]),
+-                "office" => (["to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-txt", "to-png", "merge-pdf"],
++                "office" => (["su-txt", "su-excel", "su-ecm", "to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-txt", "to-png", "merge-pdf"],
+                     ["translate", "to-md", "pdf-long-image", "zip-all"]),
+                 "spreadsheets" => (["to-pdf", "to-xlsx", "to-csv", "to-hwpx", "to-hwp", "merge-pdf"],
+                     ["tool-sheet-studio", "to-docx", "to-vcf", "to-ics", "zip-all"]),
+@@ -1019,7 +1023,7 @@ public static List<ToolbarProfile> CreateProfiles()
+                     ["to-odp", "pdf-long-image", "to-docx", "zip-all"]),
+                 "hwp" => (["to-pdf", "to-docx", "to-hwpx", "to-hwp", "to-png", "to-txt", "merge-pdf"],
+                     ["to-html", "to-odt", "pdf-long-image", "zip-all"]),
+-                "text" => (["to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-html", "to-txt"],
++                "text" => (["su-txt", "su-excel", "su-ecm", "to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-html", "to-txt"],
+                     ["translate", "to-md", "to-odt", "merge-pdf", "zip-all"]),
+                 "ebooks" => (["to-pdf", "to-epub", "to-docx", "to-txt", "to-azw3", "to-kepub"], ["translate", "to-md", "zip-all"]),
+                 // Every frame as pictures stays behind a flip: a missed front slice must not create thousands of files.
+diff --git a/src/Filee.Core/Settings/AppSettings.cs b/src/Filee.Core/Settings/AppSettings.cs
+index 141ca5e..fb0036d 100644
+--- a/src/Filee.Core/Settings/AppSettings.cs
++++ b/src/Filee.Core/Settings/AppSettings.cs
+@@ -226,7 +226,7 @@ public sealed class AppSettings
+     /// <summary>Show the Explorer "Convert with Filee" context menu entry.</summary>
+     public bool ContextMenuEnabled { get; set; } = true;
+ 
+-    public bool CheckForUpdates { get; set; } = true;
++    public bool CheckForUpdates { get; set; } = false;
+ 
+     /// <summary>
+     /// The proxy Filee's downloads go through (Settings → General → Network), such as <c>http://127.0.0.1:7890</c> or
+diff --git a/src/Filee.Core/Settings/TriggerGesture.cs b/src/Filee.Core/Settings/TriggerGesture.cs
+index 941aba3..b76f46e 100644
+--- a/src/Filee.Core/Settings/TriggerGesture.cs
++++ b/src/Filee.Core/Settings/TriggerGesture.cs
+@@ -131,6 +131,8 @@ public static List<TriggerGesture> Defaults()
+             : ModifierKeys.Ctrl | ModifierKeys.Alt;
+         return
+         [
++            new() { Kind = TriggerKind.Click, Modifiers = ModifierKeys.Ctrl, Button = TriggerMouseButton.Right },
++            new() { Kind = TriggerKind.Click, Modifiers = ModifierKeys.Ctrl, Button = TriggerMouseButton.Left },
+             new() { Kind = TriggerKind.Drag, Modifiers = dragModifier, Button = TriggerMouseButton.Left },
+             new() { Kind = TriggerKind.KeyChord, Modifiers = ModifierKeys.Ctrl | ModifierKeys.Alt, Button = TriggerMouseButton.None, Key = "Space" },
+             new() { Kind = TriggerKind.Click, Modifiers = connectModifier, Button = TriggerMouseButton.Left, Scope = TriggerScope.Anywhere },

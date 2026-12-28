@@ -10,6 +10,9 @@ ENTRY = Path(__file__).with_name("explorer_entry.py").resolve()
 
 
 def command(pythonw):
+    native = ENTRY.parents[1] / "Filee" / "Filee.exe"
+    if native.is_file() and "--filee-task" in sys.argv[1:2]:
+        return f'"{native}" --convert "%1"'
     return f'"{pythonw}" -I "{ENTRY}" --convert "%1"'
 
 

@@ -121,3 +121,39 @@ def pdf_to_images(src, outdir, fmt="png", pages=None, dpi=150):
 def merge_zip(inputs,dst):
     from .archives import create_zip
     return create_zip(inputs,dst)
+
+
+def selected_pages(count, pages=None):
+    ids = list(range(1,count+1)) if pages is None else list(pages)
+    if not ids or len(set(ids)) != len(ids) or any(n < 1 or n > count for n in ids):
+        raise ToolError(f"1~{count} 사이의 페이지를 중복 없이 지정하세요.")
+    return ids
+
+
+def check_targets(paths):
+    if any(path.exists() or path.is_symlink() for path in paths):
+        raise ToolError("같은 이름의 파일이 있습니다. 다른 폴더를 선택하세요.")
+
+
+def split_pdf(src, folder, expression="", by_range=False):
+    reader = ordinary_pdf(src)
+    ids = selected_pages(len(reader.pages), parse_pages(expression.strip()))
+    if by_range:
+        if not expression.strip():
+            raise ToolError("분리할 범위를 입력하세요. 예: 1-3,4-7")
+        groups = [parse_pages(part) for part in expression.split(",")]
+    else:
+        groups = [[n] for n in ids]
+    paths = []
+    for group in groups:
+        tag = f"P{group[0]:04}" + (f"-P{group[-1]:04}" if len(group)>1 else "")
+        paths.append(Path(folder) / f"{Path(src).stem}_{tag}.pdf")
+    check_targets(paths)
+    for group, path in zip(groups, paths):
+        writer = PdfWriter()
+        for n in group:
+            writer.add_page(reader.pages[n-1])
+        with atomic_output(path) as tmp:
+            with tmp.open("wb") as stream:
+                writer.write(stream)
+    return paths

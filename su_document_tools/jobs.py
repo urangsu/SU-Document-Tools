@@ -21,6 +21,21 @@ class JobQueue:
             if self._closing:raise RuntimeError("Queue is closing.")
             job=Job(uuid4().hex,title,action);self.jobs[job.id]=job;self._jobs.put(job)
         self.events.put((job.id,job.state,job.detail));return job.id
+    def preview(self, action):
+        # Serialize PDFium with conversions without adding previews to job history.
+        job = Job(uuid4().hex, "미리보기", action)
+        with self._lock:
+            if self._closing:
+                raise RuntimeError("Queue is closing.")
+            self._jobs.put(job)
+        return job
+
+    def cancel_preview(self, job):
+        with self._lock:
+            if job.state == "queued":
+                job.action = None
+                job.state = "cancelled"
+
     def cancel(self,key):
         with self._lock:
             job=self.jobs.get(key)
@@ -34,7 +49,7 @@ class JobQueue:
             with self._lock:
                 if job.state=="cancelled":self._jobs.task_done();continue
                 job.state="running"
-            self.events.put((job.id,"running",""))
+            if job.id in self.jobs:self.events.put((job.id,"running",""))
             try:
                 job.action()
                 state,detail="complete",""
@@ -43,7 +58,8 @@ class JobQueue:
             with self._lock:
                 job.action=None
                 job.state,job.detail=state,detail
-            self.events.put((job.id,state,detail));self._jobs.task_done()
+            if job.id in self.jobs:self.events.put((job.id,state,detail))
+            self._jobs.task_done()
     def close(self):
         with self._lock:
             self._closing=True

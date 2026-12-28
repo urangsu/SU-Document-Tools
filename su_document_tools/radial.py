@@ -6,15 +6,17 @@ from PySide6.QtCore import Qt, QRectF, QTimer, QSettings
 from PySide6.QtGui import QPainterPath, QRadialGradient, QColor, QCursor, QPainter, QPen, QFont
 from PySide6.QtWidgets import QApplication, QWidget, QSystemTrayIcon, QMenu, QStyle
 
-CHOICES = ("Ctrl", "Ctrl+Shift", "Alt", "Shift", "끄기")
-MODS = (Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier,
+from .toolbar import LABELS
+
+CHOICES = ("CtrlRight", "Ctrl", "Ctrl+Shift", "Alt", "Shift", "끄기")
+MODS = (Qt.ControlModifier, Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier,
         Qt.AltModifier, Qt.ShiftModifier)
-ACTIONS = ("TXT", "Excel", "검색 PDF", "계산서", "PDF 병합", "WEBP", "ZIP", "ECM 등록")
 
 
-def segment(x, y):
-    if 69 <= hypot(x, y) <= 179:
-        return int((degrees(atan2(x, -y)) + 22.5) % 360 // 45)
+def segment(x, y, count=8):
+    if 69 <= hypot(x, y) <= 170:
+        step = 360 / count
+        return int((degrees(atan2(x, -y)) + step/2) % 360 / step) % count
     return -1
 
 
@@ -27,7 +29,8 @@ class Ring(QWidget):
         self.setFixedSize(368, 368)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
-        self.setAcceptDrops(True)
+        self.setAcceptDrops(not preview)
+        self.selected = -1
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName("원형 메뉴 · 방향키 선택 · Enter 실행 · Esc 닫기")
         self.index = -1
@@ -56,23 +59,29 @@ class Ring(QWidget):
         p.setBrush(shadow)
         p.setPen(Qt.NoPen)
         p.drawEllipse(QRectF(-184,-182,368,368))
-        for i, title in enumerate(ACTIONS):
-            active = i == self.index
+        tasks = self.host.tasks
+        step = 360 / len(tasks)
+        focus = self.selected if self.preview and self.index < 0 else self.index
+        if len(tasks) > 8:
+            p.setFont(QFont(self.font().family(), 9, QFont.DemiBold))
+        for i, key in enumerate(tasks):
+            title = LABELS[key]
+            active = i == focus
             fill = QColor(theme["soft"] if active else theme["panel"])
             p.save()
-            p.rotate(i*45)
+            p.rotate(i*step)
             # Stroke an inset annular sector with round joins to round all four corners.
             radius = 163 if active else 159
             slice_path = QPainterPath()
-            slice_path.arcMoveTo(QRectF(-radius,-radius,2*radius,2*radius),70.6)
-            slice_path.arcTo(QRectF(-radius,-radius,2*radius,2*radius),70.6,38.8)
-            slice_path.arcTo(QRectF(-77,-77,154,154),106,-32)
+            slice_path.arcMoveTo(QRectF(-radius,-radius,2*radius,2*radius),90-step/2+3.1)
+            slice_path.arcTo(QRectF(-radius,-radius,2*radius,2*radius),90-step/2+3.1,step-6.2)
+            slice_path.arcTo(QRectF(-77,-77,154,154),90+step/2-6.5,13-step)
             slice_path.closeSubpath()
             p.setPen(QPen(fill,14,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
             p.setBrush(fill)
             p.drawPath(slice_path)
             p.restore()
-            a = radians(i*45)
+            a = radians(i*step)
             x, y = 119*sin(a), -119*cos(a)
             p.setPen(QColor(theme["accent"] if active else theme["text"]))
             p.drawText(QRectF(x-42,y-13,84,26), Qt.AlignCenter, title)
@@ -84,10 +93,12 @@ class Ring(QWidget):
         selection = f"{count}개 선택" if count else "파일 선택"
         if count == 1:
             selection = p.fontMetrics().elidedText(self.host.sources[0].name, Qt.ElideMiddle, 110)
+        if self.preview:
+            selection = self.host.editor.profile
         p.drawText(QRectF(-64,-32,128,30), Qt.AlignCenter, selection)
         p.setPen(QColor(theme["text"]))
         p.drawText(QRectF(-64,0,128,30), Qt.AlignCenter,
-                   ACTIONS[self.index] if self.index >= 0 else ("문서" if self.preview else "닫기"))
+                   LABELS[tasks[focus]] if 0 <= focus < len(tasks) else "닫기")
         p.end()
 
     def dismiss(self):
@@ -100,25 +111,35 @@ class Ring(QWidget):
 
     def mouseMoveEvent(self, event):
         pos = event.position()
-        self.index = segment(pos.x()-184, pos.y()-184)
+        self.index = segment(pos.x()-184, pos.y()-184, len(self.host.tasks))
         self.update()
+
+    def activate(self):
+        index = self.index
+        if self.preview:
+            if index >= 0:
+                self.host.editor.listing.setCurrentRow(index)
+        else:
+            self.hide()
+            if index >= 0:
+                self.host.quick_action(index)
 
     def mousePressEvent(self, event):
         self.mouseMoveEvent(event)
-        self.dismiss()
-        if event.button() == Qt.LeftButton and self.index >= 0:
-            self.host.quick_action(self.index)
+        if event.button() == Qt.LeftButton:
+            self.activate()
+        else:
+            self.dismiss()
 
     def keyPressEvent(self, event):
         key = event.key()
         if key == Qt.Key_Escape:
             self.dismiss()
         elif key in (Qt.Key_Return, Qt.Key_Enter) and self.index >= 0:
-            self.dismiss()
-            self.host.quick_action(self.index)
+            self.activate()
         elif key in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Right, Qt.Key_Down):
             step = -1 if key in (Qt.Key_Left, Qt.Key_Up) else 1
-            self.index = (self.index+step) % 8 if self.index >= 0 else 0
+            self.index = (self.index+step) % len(self.host.tasks) if self.index >= 0 else 0
             self.update()
 
     def dragEnterEvent(self, event):
@@ -132,10 +153,11 @@ class Ring(QWidget):
 
     def dropEvent(self, event):
         self.mouseMoveEvent(event)
-        if self.index >= 0:
+        if self.index >= 0 and not self.preview:
+            index = self.index
             event.acceptProposedAction()
             self.dismiss()
-            self.host.quick_action(self.index, [u.toLocalFile() for u in event.mimeData().urls()])
+            self.host.quick_action(index, [u.toLocalFile() for u in event.mimeData().urls()])
 
 
 def explorer_files(hwnd):
@@ -157,27 +179,29 @@ class Desktop:
         self.ring = Ring(host, icon)
         self.settings = QSettings("SU", "DocumentTools")
         self.combo = combo
-        combo.addItems([m+" + 왼쪽 클릭" for m in CHOICES[:-1]] + ["마우스 단축키 끄기"])
-        saved = self.settings.value("click", "Ctrl")
+        combo.addItems(["Ctrl + 우클릭"] + [m+" + 왼쪽 클릭" for m in CHOICES[1:-1]] + ["마우스 단축키 끄기"])
+        saved = self.settings.value("click", "CtrlRight")
         combo.setCurrentIndex(CHOICES.index(saved) if saved in CHOICES else 0)
         combo.currentIndexChanged.connect(self.change)
         self.pending = None
+        self.detected = 0
         self.down = False
         self.tray = None
-        if sys.platform == "win32":
+        if sys.platform == "win32" and not host.companion:
             import ctypes
             self.api = ctypes.windll.user32
             self.api.GetForegroundWindow.restype = ctypes.c_void_p
             self.timer = QTimer(host)
             self.timer.timeout.connect(self.poll)
-            if combo.currentIndex() < len(MODS):
-                self.timer.start(16)
+            from .right_click import RightClick
+            self.right_click = RightClick(self)
+            self.configure_shortcut(combo.currentIndex())
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(host.style().standardIcon(QStyle.SP_FileDialogDetailedView), host)
             self.tray.setToolTip("SU Document Tools")
             menu = QMenu(host)
             menu.addAction("열기", self.restore)
-            menu.addAction("원형 메뉴", lambda: self.ring.popup(QCursor.pos()))
+            if not host.companion:menu.addAction("원형 메뉴", lambda: self.ring.popup(QCursor.pos()))
             menu.addAction("종료", host.close)
             self.tray.setContextMenu(menu)
             self.tray.activated.connect(lambda reason: self.restore() if reason == QSystemTrayIcon.Trigger else None)
@@ -188,19 +212,42 @@ class Desktop:
         self.host.raise_()
         self.host.activateWindow()
 
-    def change(self, index):
-        self.pending = None
+    def stop(self):
         if hasattr(self, "timer"):
-            if index < len(MODS):
-                self.timer.start(16)
-            else:
-                self.timer.stop()
+            self.timer.stop()
+            self.right_click.stop()
+
+    def configure_shortcut(self, index):
+        self.pending = None
+        self.down = False
+        self.stop()
+        if not hasattr(self, "timer"):
+            return
+        if index == 0:
+            if not self.right_click.install():
+                self.combo.setCurrentIndex(len(MODS))
+                QTimer.singleShot(0, lambda:self.host.show_error(
+                    "Windows에서 Ctrl + 우클릭을 등록하지 못했습니다. 원형 툴바에서 다른 조합을 선택하세요."))
+        elif index < len(MODS):
+            self.timer.start(16)
+
+    def change(self, index):
         self.settings.setValue("click", CHOICES[index])
+        self.configure_shortcut(index)
+
+    def open_at(self, pos, hwnd):
+        self.detected += 1
+        self.host.shortcut_status_update()
+        if QApplication.activeModalWidget():
+            return
+        if not self.host.isActiveWindow():
+            self.host.replace_files(explorer_files(self.api.GetForegroundWindow()))
+        self.ring.popup(pos)
 
     def poll(self):
         # Observe only the mouse button and modifier states. Preserve native selection.
         index = self.combo.currentIndex()
-        if (index >= len(MODS) or QApplication.activeModalWidget()
+        if (not 0 < index < len(MODS) or QApplication.activeModalWidget()
                 or QApplication.activePopupWidget()):
             self.pending = None
             return
@@ -211,15 +258,13 @@ class Desktop:
         pos = QCursor.pos()
         if down:
             self.pending = None
-            if QApplication.queryKeyboardModifiers() == MODS[index]:
+            keys = {1:(0x11,), 2:(0x11,0x10), 3:(0x12,), 4:(0x10,)}
+            held = tuple(k for k in (0x11,0x10,0x12) if self.api.GetAsyncKeyState(k) & 0x8000)
+            if held == keys[index]:
                 self.pending = (pos, self.api.GetForegroundWindow())
         elif self.pending:
             start, hwnd = self.pending
             self.pending = None
             if (start-pos).manhattanLength() > QApplication.startDragDistance():
                 return
-            if hwnd != self.api.GetForegroundWindow():
-                return
-            if not self.host.isActiveWindow():
-                self.host.replace_files(explorer_files(hwnd))
-            self.ring.popup(pos)
+            self.open_at(pos, hwnd)

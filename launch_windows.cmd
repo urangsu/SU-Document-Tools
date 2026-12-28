@@ -1,19 +1,22 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
+set "ENV=.venv\Scripts"
+if not exist "%ENV%\python.exe" set "ENV=..\.venv\Scripts"
+if not exist "%ENV%\python.exe" (
   echo Install the approved offline wheels into the project-specific .venv first.
-  echo See README.md. No packages will be downloaded automatically.
   pause
   exit /b 2
 )
-".venv\Scripts\python.exe" -c "import PySide6.QtWidgets" >nul 2>nul
+"%ENV%\python.exe" -c "import su_document_tools.qt_ui"
 if errorlevel 1 (
-  ".venv\Scripts\python.exe" -m su_document_tools.gui
+  echo Qt 0.5 startup failed. Check README.md for offline dependencies.
+  pause
+  exit /b 3
+)
+if /I "%~1"=="--background" (
+  start "" "%ENV%\pythonw.exe" -m su_document_tools.qt_ui --background
 ) else (
-  if /I "%~1"=="--background" (
-    start "" ".venv\Scripts\pythonw.exe" -m su_document_tools.qt_ui --background
-  ) else (
-    ".venv\Scripts\python.exe" -m su_document_tools.qt_ui
-  )
+  "%ENV%\python.exe" -m su_document_tools.qt_ui
+  if errorlevel 1 pause
 )

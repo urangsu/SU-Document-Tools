@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(FileeSource)/src/Filee.Core/Filee.Core.csproj"/>
+    <Compile Include="$(FileeSource)/src/Filee.App/Services/Triggers/GestureDetector.cs"/>
+  </ItemGroup>
+</Project>

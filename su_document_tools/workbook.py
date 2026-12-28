@@ -48,7 +48,7 @@ def build_grid(spans):
         matrix.append(line)
     return starts,matrix
 
-def export_workbook(spans,dst,filename):
+def export_workbook(spans,dst,filename,*,page_ids=None):
     if Path(dst).suffix.lower()!=".xlsx":raise ToolError("XLSX output required.")
     result=recognize(spans)
     docs=result.get("documents",[result])
@@ -73,10 +73,10 @@ def export_workbook(spans,dst,filename):
         for k,reason in result["review"]:append(review,[k,reason,"",None,"",None,"",""])
     raw=wb.create_sheet("원본좌표");append(raw,["페이지","인식값","x0","y0","x1","y1","신뢰도","추출방식","재인식 전 값"])
     for s in spans:append(raw,[s.page,s.text,s.x0,s.y0,s.x1,s.y1,s.confidence,s.source,s.first_text])
-    for p in sorted({s.page for s in spans}):
+    for p in page_ids or sorted({s.page for s in spans}):
         ws=wb.create_sheet(f"논리구역{p:03}" if any(s.source=="docx_logical" for s in spans) else f"P{p:03}")
         starts,matrix=build_grid([s for s in spans if s.page==p])
-        append(ws,[f"X≈{x:.1f}" for x in starts])
+        append(ws,[f"X≈{x:.1f}" for x in starts] or ["인식된 글자 없음"])
         for line in matrix:append(ws,line)
     for ws in wb:styling(ws)
     with atomic_output(dst) as tmp:wb.save(tmp)

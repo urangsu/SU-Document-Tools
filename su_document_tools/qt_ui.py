@@ -198,10 +198,11 @@ def fill_table(t,rows):
         if t.columnWidth(c)>210:t.setColumnWidth(c,210)
 
 class Window(QMainWindow):
-    def __init__(self):
+    def __init__(self, companion=False):
+        self.companion = companion
         super().__init__();self.theme=LIGHT;self.motion=True;self.sources=[];self.model=None;self.font_path=None
         self.queue=JobQueue();self.review_events=Queue();self.current_review=None;self.selected_page="Home";self.anim=None
-        self.setWindowTitle("SU Document Tools · Local Workspace");self.setMinimumSize(1040,710);self.resize(1100,790)
+        self.setWindowTitle("SU Document Tools 0.5 · Filee OCR" if companion else "SU Document Tools 0.5 · Qt");self.setMinimumSize(1040,710);self.resize(1100,790)
         core=QWidget();core.setObjectName("root");self.setCentralWidget(core)
         shell=QHBoxLayout(core);shell.setContentsMargins(0,0,0,0);shell.setSpacing(0)
         side=QFrame();side.setObjectName("sidebar");side.setFixedWidth(234);shell.addWidget(side)
@@ -227,7 +228,7 @@ class Window(QMainWindow):
         self.motion_button = button("모션 끄기",self.toggle_motion)
         sl.addWidget(button("백그라운드로", self.background))
         sl.addSpacing(10)
-        sl.addWidget(label("  버전 0.4.0", "muted"))
+        sl.addWidget(label("  버전 0.5.0", "muted"))
         right=QWidget();right.setObjectName("right");shell.addWidget(right,1)
         rl=QVBoxLayout(right);rl.setContentsMargins(30,21,30,20);rl.setSpacing(14)
         self.toolbar = QWidget()
@@ -236,7 +237,7 @@ class Window(QMainWindow):
         self.count = label("선택 없음","badge")
         top.addWidget(self.count)
         top.addStretch()
-        top.addWidget(button("원형 툴바",lambda:self.desktop.ring.popup(QCursor.pos())))
+        if not companion:top.addWidget(button("원형 툴바",lambda:self.desktop.ring.popup(QCursor.pos())))
         top.addWidget(button("빠른 작업",self.open_palette))
         top.addWidget(button("파일 추가",self.pick,True))
         rl.addWidget(self.toolbar)
@@ -249,7 +250,14 @@ class Window(QMainWindow):
         shortcut=QShortcut(QKeySequence("Ctrl+O"),self);shortcut.activated.connect(self.pick)
         qs=QShortcut(QKeySequence("Ctrl+K"),self);qs.activated.connect(self.open_palette)
         self.desktop = Desktop(self, icon, self.mouse_combo)
+        if companion:
+            self.nav_buttons["Toolbar"].hide()
+            self.toolbar.hide()
+            self.shell_checkbox.setText("탐색기 추가 옵션에 SU Filee 등록")
+            self.shell_checkbox.setEnabled(sys.platform=="win32")
         self.mouse_combo.currentIndexChanged.connect(self.update_hint)
+        self.mouse_combo.currentIndexChanged.connect(self.shortcut_status_update)
+        self.shortcut_status_update()
         self.update_hint()
         self.outputs = {}
         for key, widget in (("model", self.model_label), ("font_path", self.font_label)):
@@ -268,7 +276,8 @@ class Window(QMainWindow):
 
     def mousePressEvent(self, event):
         index = self.mouse_combo.currentIndex()
-        if (sys.platform != "win32" and event.button() == Qt.LeftButton
+        button = Qt.RightButton if index==0 else Qt.LeftButton
+        if (not self.companion and sys.platform != "win32" and event.button() == button
                 and index < len(MODS) and event.modifiers() == MODS[index]):
             self.desktop.ring.popup(event.globalPosition().toPoint())
             return
@@ -283,6 +292,11 @@ class Window(QMainWindow):
             self.select_files(paths)
 
     def quick_action(self, index, paths=None):
+        key = self.tasks[index]
+        if key == "paste":
+            self.desktop.restore()
+            self.clipboard_ocr()
+            return
         if paths is not None:
             self.replace_files(paths)
             if not self.sources:
@@ -291,19 +305,25 @@ class Window(QMainWindow):
             self.pick()
             if not self.sources:
                 return
-        if index == 7:
+        if key == "ecm":
             if len(self.sources) != 1:
                 self.show_error("ECM 등록은 파일 한 개를 선택하세요.")
                 return
             self.register_path(self.sources[0].absolute())
             return
-        if index == 3:
+        if key == "invoice":
             self.desktop.restore()
             self.navigate("Invoice")
-        actions = (lambda:self.run_extract("txt"), lambda:self.run_extract("xlsx"),
-                   self.run_searchable, self.run_invoice, self.run_pdf,
-                   lambda:self.run_images("webp"), self.run_zip)
-        actions[index]()
+        if key in ("txt", "xlsx", "json"):
+            self.run_extract(key)
+        elif key in ("webp", "jpg", "png"):
+            self.run_images(key)
+        else:
+            actions = {"split": self.run_split, "pages": self.run_page_ocr,
+                       "search": self.run_searchable, "invoice": self.run_invoice,
+                       "merge": self.run_pdf, "zip": self.run_zip, "edit": self.run_pdf_edit,
+                       "render": self.run_pdf_images, "docx": lambda:self.run_extract("txt",True)}
+            actions[key]()
 
     def page(self):
         w=QWidget();v=QVBoxLayout(w);v.setContentsMargins(0,0,0,0);v.setSpacing(14);return w,v
@@ -355,18 +375,72 @@ class Window(QMainWindow):
         row.addStretch()
         row.addWidget(self.mouse_combo)
         v.addLayout(row)
-        v.addWidget(label("방향키로 이동하고 Enter로 실행하세요. 가운데 클릭 또는 Esc로 닫습니다.","muted"))
         from .radial import Ring
+        from .toolbar import ToolbarEditor
+        self.shortcut_status = label("", "muted")
+        v.addWidget(self.shortcut_status)
+        v.addWidget(label("툴바에서 칸을 선택하고 목록을 드래그해 순서를 바꾸세요. 선택한 구성이 바로 적용됩니다.","muted"))
         self.preview_ring = Ring(self, icon, preview=True)
-        v.addWidget(self.preview_ring,1,Qt.AlignCenter)
-        v.addStretch()
+        self.editor = ToolbarEditor(self, self.preview_ring)
+        body = QHBoxLayout()
+        body.setSpacing(20)
+        left = QVBoxLayout()
+        left.addStretch()
+        left.addWidget(self.preview_ring,0,Qt.AlignCenter)
+        left.addWidget(button("실제 툴바 열기",lambda:self.desktop.ring.popup(QCursor.pos())),0,Qt.AlignCenter)
+        left.addStretch()
+        body.addLayout(left)
+        body.addWidget(self.editor,1)
+        v.addLayout(body,1)
         return w
+
+    def shortcut_status_update(self, *args):
+        if self.companion:
+            text = "Filee에서 단축키를 관리합니다."
+        elif sys.platform != "win32":
+            text = "Windows 외 환경에서는 앱 안에서만 작동합니다."
+        elif self.mouse_combo.currentIndex() == 0:
+            text = "Windows 등록 성공" if self.desktop.right_click.handle else "등록 실패"
+        elif self.desktop.timer.isActive():
+            text = "왼쪽 클릭 감지 대기"
+        else:
+            text = "단축키 꺼짐"
+        self.shortcut_status.setText(text+"  ·  감지 "+str(self.desktop.detected)+"회")
+
+    def handle_filee(self, task, paths):
+        self.desktop.restore()
+        if task == "su-home":
+            self.navigate("OCR",False)
+            if paths:
+                self.replace_files(paths)
+            return
+        if task not in ("su-ocr","su-txt","su-excel","su-ecm"):
+            self.show_error("지원하지 않는 작업입니다.")
+            return
+        if paths:
+            self.replace_files(paths)
+        else:
+            self.pick()
+        if not self.sources or (paths and len(self.sources)!=len(paths)):
+            return
+        self.navigate("OCR",False)
+        if task == "su-ocr":
+            self.run_page_ocr()
+        elif task == "su-ecm":
+            if len(self.sources) != 1:
+                self.show_error("ECM 등록은 한 파일씩 실행하세요.")
+                return
+            self.register_path(self.sources[0].absolute())
+        else:
+            self.run_extract("xlsx" if task=="su-excel" else "txt")
+        if self.queue.jobs:
+            self.navigate("Queue",False)
 
     def update_hint(self):
         self.quick_panel.setVisible(bool(self.sources))
         if not self.sources:
             hint = "클릭해서 파일을 선택하거나 Ctrl + O를 누르세요."
-            if sys.platform == "win32" and self.mouse_combo.currentIndex() < len(MODS):
+            if not self.companion and sys.platform == "win32" and self.mouse_combo.currentIndex() < len(MODS):
                 hint = f"또는 탐색기에서 {self.mouse_combo.currentText()}으로 원형 툴바를 여세요."
             self.drop.detail.setText(hint)
 
@@ -416,6 +490,7 @@ class Window(QMainWindow):
         h.addWidget(label("이미지 품질","muted"));self.quality=QSpinBox();self.quality.setRange(1,100);self.quality.setValue(90);self.quality.setSuffix("%");h.addWidget(self.quality)
         h.addWidget(label("최대 가로","muted"));self.max_width=QSpinBox();self.max_width.setRange(0,12000);self.max_width.setSpecialValueText("원본");self.max_width.setSuffix(" px");h.addWidget(self.max_width)
         h.addWidget(label("최대 세로","muted"));self.max_height=QSpinBox();self.max_height.setRange(0,12000);self.max_height.setSpecialValueText("원본");self.max_height.setSuffix(" px");h.addWidget(self.max_height);h.addStretch();v.addWidget(setting)
+        h.addWidget(button("PDF 분리",self.run_split,True))
         self.cards(v,[
             ("cvwebp","WEBP","이미지 용량 최적화","image",lambda:self.run_images("webp")),
             ("cvjpg","JPG","호환 이미지","image",lambda:self.run_images("jpg")),
@@ -435,7 +510,10 @@ class Window(QMainWindow):
         self.model_label.setWordWrap(True);h.addWidget(self.model_label,1);h.addWidget(button("이미지 붙여넣기 · Ctrl+V",self.clipboard_ocr));h.addWidget(button("모델 JSON 선택",self.choose_model));l.addLayout(h)
         h=QHBoxLayout();self.font_label=label("한글 검색 PDF 글꼴 미지정","muted");h.addWidget(self.font_label,1);h.addWidget(button("TTF 글꼴 선택",self.choose_font));l.addLayout(h)
         self.force_pdf = QCheckBox("혼합 PDF 전체를 이미지로 다시 읽기 · TXT / JSON / Excel / 계산서")
-        l.addWidget(self.force_pdf)
+        options = QHBoxLayout()
+        options.addWidget(self.force_pdf,1)
+        options.addWidget(button("전체 · 부분 OCR",self.run_page_ocr,True))
+        l.addLayout(options)
         v.addWidget(local);self.cards(v,[
             ("txt","TXT","읽기 순서 · 페이지 구분","ocr",lambda:self.run_extract("txt")),
             ("json","좌표 JSON","원본 텍스트·상자·신뢰도","ocr",lambda:self.run_extract("json")),
@@ -506,9 +584,14 @@ QPushButton:focus { border: 2px solid %(accent)s; }
 QPushButton:disabled { color: %(muted)s; background: %(field)s; border-color: %(line)s; }
 QPushButton#primary { color: %(ink)s; background: %(accent)s; border: 1px solid %(accent)s; }
 QPushButton#primary:hover { background: %(accent)s; }
+QCheckBox { spacing: 8px; padding: 3px 0; }
+QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid %(muted)s; border-radius: 4px; background: %(panel)s; }
+QCheckBox::indicator:checked { background: %(accent)s; border: 2px solid %(soft)s; }
 QPushButton#setting { padding: 9px 4px; }
 QPushButton#nav { text-align: left; padding: 7px 12px; color: %(text)s; border: 1px solid transparent; background: transparent; }
-QPushButton#nav:checked { background: %(soft)s; color: %(accent)s; border-color: transparent; }
+QListWidget { border: 1px solid %(line)s; border-radius: 12px; padding: 6px; background: %(panel)s; outline: 0; }
+QListWidget::item { padding: 8px 12px; border-radius: 7px; }
+QListWidget::item:selected, QPushButton:checked, QPushButton#nav:checked { background: %(soft)s; color: %(accent)s; border-color: transparent; }
 QPushButton#nav:hover { background: %(hover)s; color: %(text)s; }
 #dropZone { border: 2px solid %(soft)s; border-radius: 20px; background: %(hero)s; }
 #dropZone[hovered="true"] { border: 2px dashed %(accent)s; background: %(soft)s; }
@@ -634,6 +717,73 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
             out=self.save(".pdf",files[0].stem+"_combined")
             if out:self.submit_output(out,"PDF 합치기",lambda:pdf_export(files,out) if arepdf else images_to_pdf(files,out))
         self.safety_call(work)
+    def run_split(self):
+        from PySide6.QtWidgets import QFormLayout, QDialogButtonBox
+        from .convert import split_pdf
+        def work():
+            src = self.require(True,{".pdf"})[0]
+            dialog = QDialog(self)
+            dialog.setWindowTitle("PDF 분리")
+            form = QFormLayout(dialog)
+            mode = QComboBox()
+            mode.addItems(["한 페이지씩 저장","쉼표로 구분한 범위별 저장"])
+            expr = QLineEdit()
+            expr.setPlaceholderText("예: 1-3,4-6,8")
+            form.addRow("분리 방식",mode)
+            form.addRow("페이지",expr)
+            form.addRow(label("한 페이지씩 저장할 때 비워 두면 전체를 분리합니다.","muted"))
+            controls = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+            controls.accepted.connect(dialog.accept)
+            controls.rejected.connect(dialog.reject)
+            form.addRow(controls)
+            if dialog.exec() != QDialog.Accepted:
+                return
+            ranges = mode.currentIndex()==1
+            expression = expr.text().strip()
+            if ranges and not expression:
+                raise ToolError("분리할 범위를 입력하세요.")
+            parse_pages(expression)
+            folder = QFileDialog.getExistingDirectory(self,"분리한 PDF를 저장할 폴더")
+            if folder:
+                self.submit("PDF 분리 · "+src.name,lambda:split_pdf(src,folder,expression,ranges))
+        self.safety_call(work)
+
+    def run_page_ocr(self):
+        from .page_dialog import PageDialog
+        from .page_export import export_pages
+        def work():
+            src = self.require(True, IMAGE_EXTS|{".pdf"})[0]
+            dialog = PageDialog(self, src)
+            try:
+                if dialog.exec() != QDialog.Accepted:
+                    return
+                pages = parse_pages(dialog.pages.text().strip())
+                region = dialog.canvas.box
+                force = dialog.force.isChecked()
+                separate = dialog.separate.isChecked()
+                fmt = dialog.fmt.currentData()
+            finally:
+                dialog.deleteLater()
+            model = self.model
+            if (region or force or src.suffix.lower()!=".pdf") and not model:
+                self.desktop.restore()
+                self.navigate("OCR")
+                raise ToolError("문서 OCR에서 승인된 모델 JSON을 먼저 선택하세요.")
+            if separate:
+                dst = QFileDialog.getExistingDirectory(self,"페이지별 결과 저장 폴더")
+            else:
+                dst = self.save("."+fmt,src.stem+"_ocr")
+            if not dst:
+                return
+            title = ("영역 OCR" if region else "페이지 추출")+" · "+src.name
+            def action():
+                export_pages(src,dst,fmt,model,pages,force,region,separate)
+            if separate:
+                self.submit(title,action)
+            else:
+                self.submit_output(dst,title,action)
+        self.safety_call(work)
+
     def run_pdf_edit(self):
         from PySide6.QtWidgets import QDialog,QFormLayout,QDialogButtonBox
         def work():
@@ -890,8 +1040,7 @@ QScrollBar::handle:vertical { background: %(line)s; border-radius: 4px; min-heig
             QMessageBox.information(self,"작업 처리 중","작업 완료 후 종료해주세요.");event.ignore();return
         if self.desktop.tray:
             self.desktop.tray.hide()
-        if hasattr(self.desktop, "timer"):
-            self.desktop.timer.stop()
+        self.desktop.stop()
         self.desktop.ring.hide()
         self.timer.stop();self.queue.close();event.accept()
         if getattr(self, "standalone", False):
@@ -905,6 +1054,13 @@ def configure_application(app):
 def main():
     enable_offline_guard()
     app=QApplication([]);configure_application(app)
+    if len(sys.argv)>=3 and sys.argv[1]=="--filee-task":
+        window = Window(companion=True)
+        window.standalone = True
+        app.setQuitOnLastWindowClosed(False)
+        window.show()
+        QTimer.singleShot(0,lambda:window.handle_filee(sys.argv[2],sys.argv[3:]))
+        return app.exec()
     path = sys.argv[2] if len(sys.argv)==3 and sys.argv[1]=="--convert" else ""
     server = None
     if sys.platform == "win32":

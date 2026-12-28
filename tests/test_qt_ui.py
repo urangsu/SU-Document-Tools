@@ -20,6 +20,13 @@ class QtUiTests(unittest.TestCase):
         configure_application(cls.app)
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.d=Path(self.tmp.name)
+        from PySide6.QtCore import QSettings
+        def settings(*args):
+            return QSettings(str(self.d/"preferences.ini"), QSettings.IniFormat)
+        for module in ("toolbar", "radial"):
+            mock = patch("su_document_tools."+module+".QSettings", side_effect=settings)
+            mock.start()
+            self.addCleanup(mock.stop)
         self.w=Window();self.w.show();QTest.qWait(80)
         self.w.motion=False
     def tearDown(self):
@@ -128,13 +135,34 @@ class QtUiTests(unittest.TestCase):
             self.assertEqual(self.w.source_table.item(0,4).text(), "원본")
         self.app.clipboard().clear()
 
+    def test_default_ctrl_right_click(self):
+        from unittest.mock import MagicMock
+        from su_document_tools.right_click import RightClick, DOWN, UP
+        ctrl = self.w.desktop
+        self.assertEqual(ctrl.combo.currentText(),"Ctrl + 우클릭")
+        ctrl.api = MagicMock()
+        ctrl.api.GetForegroundWindow.return_value = 123
+        hook = RightClick(ctrl)
+        ctrl.api.GetAsyncKeyState.return_value = 0
+        self.assertFalse(hook.consume(DOWN))
+        self.assertFalse(hook.consume(UP))
+        ctrl.api.GetAsyncKeyState.side_effect = lambda key: 0x8000 if key == 0x11 else 0
+        with patch.object(ctrl, "open_at") as show:
+            self.assertTrue(hook.consume(DOWN))
+            self.assertTrue(hook.consume(UP))
+            self.assertFalse(hook.consume(UP))
+            self.app.processEvents()
+            show.assert_called_once()
+        ctrl.combo.setCurrentIndex(1)
+        self.assertEqual(ctrl.settings.value("click"),"Ctrl")
+
     def test_shortcut_release_opens_once(self):
         from unittest.mock import MagicMock
         ctrl = self.w.desktop
         ctrl.api = MagicMock()
         ctrl.api.GetForegroundWindow.return_value = 123
-        ctrl.api.GetAsyncKeyState.side_effect = [32768,32768,0,0]
-        with patch.object(ctrl.combo,"currentIndex",return_value=0), patch(
+        ctrl.api.GetAsyncKeyState.side_effect = [32768,32768,0,0,32768,0,0]
+        with patch.object(ctrl.combo,"currentIndex",return_value=1), patch(
                 "su_document_tools.radial.QApplication.queryKeyboardModifiers",
                 return_value=Qt.ControlModifier), patch.object(ctrl.ring,"popup") as show, patch(
                 "su_document_tools.radial.explorer_files",return_value=[]):
@@ -192,5 +220,92 @@ class QtUiTests(unittest.TestCase):
             finally:
                 server.close()
                 server.lock.unlock()
+
+    def test_toolbar_edits_persist_and_dispatch(self):
+        from PySide6.QtCore import QPoint, QModelIndex
+        from PIL import Image
+        self.w.navigate("Toolbar",False)
+        ed = self.w.editor
+        QTest.mouseClick(self.w.preview_ring, Qt.LeftButton, pos=QPoint(305,184))
+        self.assertEqual(ed.listing.currentRow(),2)
+        ed.down.click()
+        self.assertEqual(self.w.tasks[3],"search")
+        ed.remove.click()
+        self.assertNotIn("search",self.w.tasks)
+        ed.available.setCurrentIndex(ed.available.findData("png"))
+        ed.add.click()
+        model = ed.listing.model()
+        self.assertTrue(model.moveRow(QModelIndex(),len(self.w.tasks)-1,QModelIndex(),0))
+        self.assertEqual(self.w.tasks[0],"png")
+        ed.tabs["이미지"].click()
+        ed.remove.click()
+        saved = list(self.w.tasks)
+        self.w.close()
+        self.w = Window()
+        self.w.show()
+        self.assertEqual(self.w.editor.profile,"이미지")
+        self.assertEqual(self.w.tasks,saved)
+        self.w.editor.tabs["문서"].click()
+        self.assertEqual(self.w.tasks[0],"png")
+        src = self.d/"source.jpg"
+        dst = self.d/"result.png"
+        Image.new("RGB",(50,22),"red").save(src)
+        self.w.select_files([src])
+        ring = self.w.desktop.ring
+        ring.popup(QPoint(400,400))
+        with patch.object(self.w,"save",return_value=dst):
+            QTest.mouseClick(ring, Qt.LeftButton, pos=QPoint(184,60))
+        self.assertTrue(self.wait_until(dst.exists))
+        with Image.open(dst) as result:
+            self.assertEqual(result.format,"PNG")
+        self.w.editor.reset.click()
+        self.assertEqual(self.w.tasks[0],"txt")
+        self.w.editor.tabs["이미지"].click()
+        self.assertEqual(self.w.tasks,saved)
+
+    def test_toolbar_limits_geometry_and_invalid_settings(self):
+        from math import sin,cos,tau
+        from su_document_tools.radial import segment
+        from su_document_tools.toolbar import load_tasks,DEFAULTS
+        ed = self.w.editor
+        for _ in range(12):
+            ed.remove.click()
+        self.assertEqual(len(self.w.tasks),3)
+        for n in range(3,11):
+            self.assertEqual(len(self.w.tasks),n)
+            for i in range(n):
+                angle = tau*i/n
+                self.assertEqual(segment(120*sin(angle),-120*cos(angle),n),i)
+            ed.add.click()
+        self.assertEqual(len(self.w.tasks),10)
+        for raw in ("txt,txt,txt","txt,ecm,unknown","txt"):
+            ed.settings.setValue("toolbar/문서",raw)
+            self.assertEqual(load_tasks(ed.settings,"문서"),list(DEFAULTS["문서"]))
+
+    def test_toolbar_json_extraction(self):
+        import json
+        ed = self.w.editor
+        ed.available.setCurrentIndex(ed.available.findData("json"))
+        ed.add.click()
+        src = self.d/"sample.txt"
+        src.write_text("합계금액 3,265,900",encoding="utf-8")
+        dst = self.d/"result.json"
+        with patch.object(self.w,"save",return_value=dst):
+            self.w.quick_action(self.w.tasks.index("json"),[src])
+        self.assertTrue(self.wait_until(dst.exists))
+        self.assertEqual(json.loads(dst.read_text(encoding="utf-8"))[0]["text"],"합계금액 3,265,900")
+
+    def test_filee_companion(self):
+        self.w.close()
+        self.w = Window(companion=True)
+        src = self.d/"한글 문서.txt"
+        src.write_text("합계금액 1,265,900",encoding="utf-8")
+        out = self.d/"인식 결과.txt"
+        with patch.object(self.w,"save",return_value=out):
+            self.w.handle_filee("su-txt",[src])
+        self.assertFalse(hasattr(self.w.desktop,"right_click"))
+        self.assertTrue(self.wait_until(out.exists))
+        self.assertIn("1,265,900",out.read_text(encoding="utf-8-sig"))
+        self.assertEqual(self.w.selected_page,"Queue")
 
 if __name__=="__main__":unittest.main()

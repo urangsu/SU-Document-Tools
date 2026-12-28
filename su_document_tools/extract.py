@@ -3,7 +3,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 import json, re, statistics
 from .safety import ToolError, input_file, ordinary_pdf, atomic_output, IMAGE_EXTS, enable_offline_guard
-from .convert import open_image, rgb
+from .convert import open_image, rgb, selected_pages
 from PIL import Image, ImageOps
 from functools import lru_cache
 from math import ceil
@@ -36,12 +36,13 @@ def rows(spans):
         groups.append([s])
     return [sorted(g,key=lambda z:z.x0) for g in groups]
 
-def pdf_spans(path):
+def pdf_spans(path, pages=None):
     import pypdfium2 as pdfium
     ordinary_pdf(path)
     doc=pdfium.PdfDocument(path); out=[]
     try:
-        for i in range(len(doc)):
+        for n in selected_pages(len(doc), pages):
+            i = n-1
             page=doc[i]; height=page.get_height(); tp=page.get_textpage()
             chars=[]
             try:
@@ -186,8 +187,32 @@ def read_scan(image, engine, page=1, scale=1.0):
                 s.text = check.txts[0]
     return spans
 
-def extract(path, config=None, *, force_pdf=False):
+def scan_region(image, engine, region, page=1, scale=1.0):
+    if region is None:
+        return read_scan(image, engine, page, scale)
+    x, y, right, bottom = region
+    left, top = int(x*image.width), int(y*image.height)
+    crop = image.crop((left, top, ceil(right*image.width), ceil(bottom*image.height)))
+    spans = read_scan(crop, engine, page, scale)
+    for span in spans:
+        span.x0 += left/scale
+        span.x1 += left/scale
+        span.y0 += top/scale
+        span.y1 += top/scale
+    return spans
+
+
+def extract(path, config=None, *, force_pdf=False, pages=None, region=None):
     src=input_file(path,IMAGE_EXTS|{".pdf",".txt",".docx"})
+    if pages is not None and src.suffix.lower() != ".pdf":
+        raise ToolError("페이지 선택은 PDF에서만 지원합니다.")
+    if region is not None:
+        left, top, right, bottom = region
+        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+            raise ToolError("영역을 다시 선택하세요.")
+        force_pdf = True
+        if src.suffix.lower() not in IMAGE_EXTS | {".pdf"}:
+            raise ToolError("영역 OCR은 PDF 또는 이미지에서만 지원합니다.")
     if src.suffix.lower()==".docx":
         from .docx import docx_spans
         return docx_spans(src)
@@ -195,14 +220,14 @@ def extract(path, config=None, *, force_pdf=False):
         t=src.read_text(encoding="utf-8-sig")
         return [Span(1,s,0,i*15,max(1,len(s))*8,i*15+12,None,"plain_text") for i,s in enumerate(t.splitlines()) if s.strip()]
     if src.suffix.lower() in IMAGE_EXTS:
-        result = read_scan(open_image(src), ocr_engine(config))
+        result = scan_region(open_image(src), ocr_engine(config), region)
         if not result:
             raise ToolError("인식된 글자가 없습니다. 이미지와 모델 언어를 확인하세요.")
         return result
-    spans=[] if force_pdf else pdf_spans(src)
-    page_count=len(ordinary_pdf(src).pages)
+    ids = selected_pages(len(ordinary_pdf(src).pages), pages)
+    spans=[] if force_pdf else pdf_spans(src, ids)
     existing={s.page for s in spans}
-    missing=set(range(1,page_count+1))-existing
+    missing=set(ids)-existing
     if missing:
         if not config: raise ToolError("Some PDF pages have no text layer. Approved local OCR models required.")
         import pypdfium2 as pdfium
@@ -217,7 +242,7 @@ def extract(path, config=None, *, force_pdf=False):
                     if scale is None:raise ToolError("OCR render exceeds pixel limit.")
                     bitmap=page.render(scale=scale)
                     try:
-                        found = read_scan(bitmap.to_pil().copy(),engine,n,scale)
+                        found = scan_region(bitmap.to_pil().copy(),engine,region,n,scale)
                         for span in found:
                             span.x1 = min(w, span.x1)
                             span.y1 = min(h, span.y1)
@@ -229,10 +254,10 @@ def extract(path, config=None, *, force_pdf=False):
             raise ToolError("PDF에서 인식된 글자가 없습니다.")
     return sorted(spans, key=lambda span: span.page)
 
-def save_text(spans,dst):
+def save_text(spans,dst,*,page_ids=None):
     with atomic_output(dst) as tmp:
         pages=[]
-        for p in sorted({s.page for s in spans}):
+        for p in page_ids or sorted({s.page for s in spans}):
             pages.append(f"=== LOGICAL DOCX SECTION {p} (not visual page) ===" if any(s.source=="docx_logical" for s in spans) else f"=== PAGE {p} ===")
             pages.extend(" | ".join(s.text for s in row) for row in rows([s for s in spans if s.page==p]))
         tmp.write_text("\n".join(pages),encoding="utf-8-sig")
