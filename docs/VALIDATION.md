@@ -1,8 +1,8 @@
-# Verified 0.1.0
+# Verified 0.2.0
 
 Cloud Linux, Python 3.12.16, Pillow 13.0.0, pypdf 6.21.4, pypdfium2 5.13.0, openpyxl 3.1.5.
 
-`PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v`: **16 tests passed** (synthetic fixtures generated at runtime).
+`PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v`: **22 tests passed** (16 core + 6 Qt GUI) (synthetic fixtures generated at runtime).
 
 - PNG → WEBP resize; JPG alpha flatten; no-overwrite; extension/signature mismatch refusal
 - images → PDF, page selection+rotation, PNG render, PDF merge; encrypted PDF refused
@@ -16,4 +16,4 @@ Cloud Linux, Python 3.12.16, Pillow 13.0.0, pypdf 6.21.4, pypdfium2 5.13.0, open
 - single worker queued cancellation
 - CLI success and conflict exit codes
 
-Actual UI display unavailable (DISPLAY unset, Xvfb unavailable). Tk import confirmed; UI visual and Windows tests not run. RapidOCR/ONNX Runtime and company models not installed in this environment, so actual OCR output still needs verification. Existing V1 source was not changed. No real company documents processed.
+Qt GUI executed headlessly with PySide6-Essentials 6.10.2 / shiboken6 6.10.2, software offscreen; rendered 1240×820 screenshots visually inspected. Six GUI tests verify native navigation/theme, local-file dragging, actual PNG → WEBP clicked operation and queue, actual PDF-based invoice preview + field extraction + XLSX export, 180/210ms transitions, and keyboard quick palette conversion. Real PDF glyph-side-bearing spacing bug surfaced and fixed by retaining native whitespace instead of inferring intra-word spaces; synthetic invoice correctly recovered seven labels. Windows 11 DPI, keyboard/mouse integration and production installer still require verification. RapidOCR/ONNX Runtime and company models not installed at time of these tests; actual OCR model inference remains separate. Existing V1 source not changed. No real company files processed.

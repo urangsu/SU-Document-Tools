@@ -4,15 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "su-document-tools"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first document conversion and structured review prototype"
 requires-python = ">=3.12"
 dependencies = ["Pillow>=11", "pypdf>=5", "pypdfium2>=4.30", "openpyxl>=3.1", "reportlab>=4"]
 [project.optional-dependencies]
 ocr = ["rapidocr>=3.10", "onnxruntime>=1.20", "numpy>=1.26"]
+qt = ["PySide6-Essentials==6.10.2"]
 [project.scripts]
 su-doc = "su_document_tools.cli:main"
 su-doc-gui = "su_document_tools.gui:main"
+su-doc-qt = "su_document_tools.qt_ui:main"
 
 [tool.setuptools.packages.find]
 include = ["su_document_tools*"]

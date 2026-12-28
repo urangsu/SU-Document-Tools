@@ -41,9 +41,18 @@ def pdf_spans(path):
             page=doc[i]; height=page.get_height(); tp=page.get_textpage()
             chars=[]
             try:
+                pending_space=False
                 for j in range(tp.count_chars()):
                     c=tp.get_text_range(j,1)
-                    if not c.strip(): continue
+                    if "\n" in c or "\r" in c:
+                        pending_space=False
+                        continue
+                    if not c.strip():
+                        if c:pending_space=True
+                        continue
+                    if pending_space:
+                        c=" "+c
+                        pending_space=False
                     try:a,b,d,e=tp.get_charbox(j)
                     except Exception:continue
                     if d>a and e>b:chars.append(Span(i+1,c,a,height-e,d,height-b,None,"pdf_text"))
@@ -56,8 +65,10 @@ def pdf_spans(path):
                             gap=s.x0-current[-1].x1
                             if gap>max(8,h*1.15):
                                 out.append(join_spans(current)); current=[]
-                            elif gap>max(1.5,h*.17):
-                                s=Span(s.page," "+s.text,s.x0,s.y0,s.x1,s.y1,s.confidence,s.source)
+                        # Native text extraction provides actual spaces. Guessing them
+                        # from glyph side bearings corrupts invoice IDs and numeric values.
+                        if not current:
+                            s=Span(s.page,s.text.lstrip(),s.x0,s.y0,s.x1,s.y1,s.confidence,s.source)
                         current.append(s)
                     if current:out.append(join_spans(current))
             finally:tp.close();page.close()

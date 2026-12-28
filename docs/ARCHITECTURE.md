@@ -8,7 +8,7 @@ Filee의 빠른 포맷 선택 UX와 SU OCR의 로컬 회계 문서 처리 흐름
 
 ## 2. 기능 우선순위
 
-| 범주 | P0 (0.1 포함/일부) | P1 (업무 확장) | P2 (별도 검토) |
+| 범주 | P0 (0.2 포함/일부) | P1 (업무 확장) | P2 (별도 검토) |
 |------|---------------------|----------------|----------------|
 | 이미지 | JPG, PNG, WEBP, TIFF/BMP 입력; resize/quality, 투명 배경, PDF 묶음 | HEIC, TIFF 다중 페이지, 회전/기울기/왜곡 보정, 용량 상한 압축, EXIF 선택, 자르기, 페이지 순서 | RAW, SVG, 아이콘, 배경 도구 |
 | PDF | 병합, 선택·회전, PNG/JPG/WEBP 렌더, 텍스트 추출, lossless 압축 | 이미지 기반 고품질 PDF, OCR 검색 PDF, 페이지별 담기 및 번호, 검토 UI, 정리/북마크(보안 표지 제거 안 함), 일반 PDF의 표 추출 | 편집·서명 등 소유자 승인 기능 |
@@ -39,12 +39,12 @@ DnD는 파일 경로만 받으며 URL 다운로드나 클립보드 자동 스캔
 
 ## 4. UI: Logitech Options+의 부드러운 작업 흐름을 목표로
 
-현재 Tk 데스크톱은 실행 가능한 초기 dark shell이며 Logitech Options+급 모션·현대적 조형과 완성도가 확보된 단계가 아닙니다. 다음 단계에서는 Windows 11 UI 검증 후 PySide6/QML 또는 Avalonia를 선정하고 Python OCR worker를 로컬 IPC로 분리할 수 있습니다. .NET 기반 Filee 전체를 이식하지 않고 동작 UX/engine 등록 구조를 선별 참고합니다.
+0.2는 PySide6-Essentials 기반 네이티브 Qt Widgets UI로 구현했고, 초기 Tk shell은 fallback으로 유지합니다. Linux Qt offscreen 렌더 및 UI 상호작용을 검증했습니다. 실제 Windows 11 모션·고해상도 디스플레이·탐색기 통합은 별도 검증 사항입니다. 향후 Python OCR worker를 로컬 IPC로 분리할 수 있습니다. .NET 기반 Filee 전체를 이식하지 않고 동작 UX/engine 등록 구조를 선별 참고합니다.
 
 디자인 요구:
 - 카드 여백 12–16px, 모서리 12px, 4/8 간격, Segoe UI Variable/Noto Sans KR. 라이트·다크·고대비, 초점 링.
 - Ctrl+드래그 시 커서 주변 6개 즐겨찾기 메뉴(WEBP, PDF, JPG, PNG, OCR, ZIP), 더 보기에서 TXT/DOCX/XLSX/편집. 항상 키보드·탐색기 컨텍스트 메뉴 대체.
-- 120–180ms ease-out 펼침/hover, 비활성 데드존, 미리보기 윤곽, 확장 메뉴 모션. 접근성 reduce motion 및 ESC 취소. 작업 중 UI는 100ms 이하 응답 목표.
+- 구현: 180ms 카드 hover와 빠른 작업 메뉴, 210ms 화면 전환, 모션 끄기, Tab/Enter/ESC. Ctrl+K는 앱 내부 빠른 작업에만 적용. 전역 입력 후킹 없음. 향후 탐색기 승인 통합·비활성 데드존·확장 메뉴. 작업 중 UI는 100ms 이하 응답 목표.
 - 카드에 변환 가능 여부, 예상 출력 형식과 경로, 원본 보존·권한 안내 표시. 진행률 측정 가능할 때 수치, 그 외 indeterminate.
 - OCR 검토는 좌측 원본 페이지(해당 입력이 승인된 경우), 우측 후보 필드·신뢰도·검산 오류·원본값/수정값. 클릭하면 위치 하이라이트. 대량 오류 우선 검토.
 - PDF 페이지 및 DOCX 문서 변환은 레이아웃이 중요한 경우 실제 렌더 결과와 나란히 검토. 포맷 변경 후 page count와 중요 표 비교.

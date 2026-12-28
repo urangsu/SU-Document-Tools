@@ -1,4 +1,4 @@
-# SU Document Tools (prototype 0.1.0)
+# SU Document Tools (prototype 0.2.0)
 
 기획재무 Windows 업무용 오프라인 문서 변환·OCR 검토 도구. 기존 SU OCR V1은 원상태로 보존하며, 이 프로젝트는 **별도 독립 프로토타입**입니다. 회사 문서·모델·실제 인식 결과는 저장소에 포함하지 않습니다.
 
@@ -6,7 +6,9 @@
 
 - Python 3.12+ 및 승인된 오프라인 wheel 준비. 목표는 Windows 11 / Python 3.14이며 실제 Windows 배포는 아직 확인하지 않았습니다.
 - 승인된 wheel 디렉터리의 의존성을 설치한 뒤 프로젝트 루트에서 실행합니다. 인터넷에서 패키지나 모델을 자동 다운로드하지 않습니다.
-- `python -m su_document_tools.gui` : 데스크톱 파일 선택형 앱.
+- `python -m su_document_tools.qt_ui` : **추천 Qt 네이티브 앱** (추가 PySide6-Essentials 6.10.2 의존성 필요).
+- `python -m su_document_tools.gui` : 기존 Tk fallback.
+- Windows 오프라인 설치가 완료된 경우 `launch_windows.cmd` 실행: 프로젝트 전용 .venv의 Qt를 우선 사용하고 Qt가 없으면 Tk로 실행.
 - `python -m su_document_tools.cli --help` : 명령줄.
 - `python -m unittest discover -s tests -v` : synthetic 테스트.
 - 기존 회사 PC의 SU OCR 폴더와 가상환경을 덮어쓰지 않습니다. 새 전용 환경을 사용합니다.
@@ -18,6 +20,19 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --no-index --find-links C:\ApprovedWheelhouse --no-build-isolation .
 .\.venv\Scripts\python.exe -m su_document_tools.gui
 ```
+
+## 0.2 UI 업데이트
+
+- 로그인/웹서버 없는 실제 네이티브 Qt Widgets 데스크톱.
+- 홈·변환·문서 OCR·세금계산서 검토·대기열, 라이트/다크, 180ms hover·210ms 화면 전환.
+- 드래그 앤 드롭(로컬 파일만), Ctrl+O 선택, Ctrl+K 빠른 작업 팔레트, Tab/Enter 키 조작·ESC 닫기.
+- 이미지 품질·가로/세로 최대 크기, PDF 페이지 선택·회전·압축, ZIP, DOCX 텍스트.
+- 백그라운드 작업 진행 상태, 완료/실패·대기 중 취소. 전역 핫키·Explorer 훅 및 실행 중 강제취소는 아직 없음.
+- 원문 좌표와 첫 페이지 미리보기, 후보 필드/검산/품목 탭, Excel 내보내기.
+- Linux Qt offscreen 실제 앱에서 파일 drop, WEBP 생성 확인, 일반 PDF의 7개 후보값 인식 및 Excel 내보내기까지 검증. Windows 11 실제 화면과 OCR 모델은 별도 검증 필요.
+
+Qt 오프라인 wheelhouse에 PySide6-Essentials 6.10.2, shiboken6 및 필요한 패키지를 준비한 경우 위 설치 명령의 프로젝트 지정 `.[qt]` 사용.
+`QT_QPA_PLATFORM=offscreen` (Linux 테스트 전용) 환경변수와 `python -m unittest discover -s tests -v`로 UI 및 코어 테스트 실행. Qt가 없는 환경에서는 UI 테스트만 skip.
 
 ## 지금 구현된 기능
 
@@ -33,7 +48,7 @@ py -3.14 -m venv .venv
 | 세금계산서 형태 후보 검색, 공급가액/세액/합계 검산, 사업자번호 체크, 품목/저신뢰 검토 | 구현(초기 규칙 기반, 자동 승인 없음) |
 | OCR 검색 PDF | 이미지 및 일반 PDF에 보이지 않는 OCR 텍스트층 추가 구현; synthetic ASCII 추출 확인. 비 ASCII는 승인 Unicode TTF 필요. 실제 한글 OCR 및 회전/crop PDF 지원은 추가 검증 필요 |
 | 로컬 RapidOCR 어댑터 | 모델 경로 강제, 파일 누락 시 실패. 실제 모델/추론 미검증 |
-| Tk 데스크톱 앱, 백그라운드 단일 대기열, 대기 중 취소 | UI 코드 구현; 큐 테스트. 현재 Linux 환경 무화면이라 실제 UI 렌더 미검증 |
+| Qt 네이티브 UI + Tk fallback, 백그라운드 단일 대기열, 대기 중 취소 | Qt offscreen 실행·렌더·작업 테스트 확인; Windows 실기기 테스트 필요 |
 | DOCX/PDF 고품질 왕복, 글로벌 드래그 도넛/트레이, 문서 다건 검산 | 다음 단계. 아래 상세 설계 참고 |
 
 OCR 옵션 예제: `--model-config local/models.json`. 키 `det`, `cls`, `rec`, `dict`에 서로 호환되는 **사내 승인 로컬 파일**을 직접 지정합니다. `language`와 `det_version`/`cls_version`/`rec_version`은 기존 검증된 모델에 맞게 지정합니다. 실제 3.14 런타임 및 모델 조합 검증 후 업무에 쓰세요. OCR 이미지 입력 시 모델 파일이 없으면 중단하며 임의 텍스트를 생성하지 않습니다. 로컬 모델 인식 결과는 원문과 대조하고 사용자가 승인해야 합니다.
