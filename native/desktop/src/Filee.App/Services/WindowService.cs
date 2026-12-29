@@ -493,7 +493,22 @@ public sealed class WindowService(ILocalizer loc, IServiceProvider services, Mem
 
     public MainWindow? Main => _main;
 
-    // Installed next to the SU Python source, independent of the shell's working directory.
+    public async Task<IReadOnlyList<string>> PickAdditionalPdfsAsync(string first)
+    {
+        ShowMain("home");
+        if (Main is not { } owner)
+            return [];
+        var picked = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "병합할 PDF 추가 · " + Path.GetFileName(first),
+            AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("PDF") { Patterns = ["*.pdf"] }],
+        });
+        return picked.Select(f => f.TryGetLocalPath()).OfType<string>()
+            .Where(p => File.Exists(p) && Path.GetExtension(p).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            .Prepend(first).Distinct(FileSystemPaths.Comparer).ToList();
+    }
+
     public void OpenSu(string task, IReadOnlyList<string> files)
     {
         if (task is not ("su-home" or "su-ocr" or "su-txt" or "su-excel" or "su-ecm" or "su-search" or "su-invoice" or "su-merge" or "su-render" or "su-split" or "su-edit"))

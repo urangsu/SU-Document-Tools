@@ -139,6 +139,8 @@ public sealed class DonutSettings
     /// </summary>
     public double GroupRingSize { get; set; } = 1;
 
+    public bool ActionFan { get; set; } = true;
+
     /// <summary>
     /// How wide the ring a group fans out spreads, against the default fan (the group's slice and a quarter of each
     /// neighbour): <see cref="MinGroupRingSpread"/> to <see cref="MaxGroupRingSpread"/>. Wider slices have room for
@@ -214,7 +216,7 @@ public sealed class DonutSettings
 public sealed class AppSettings
 {
     /// <summary>Current schema version. Increase when the format changes and add a migration.</summary>
-    public const int CurrentSchemaVersion = 158;
+    public const int CurrentSchemaVersion = 159;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 

@@ -146,7 +146,7 @@ public partial class HomePage : UserControl
     /// <summary>The queue's button: the donut opens at the button for the queued files, in the order they are in.</summary>
     private void OnSu(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string task } && ViewModel is { } vm)
+        if (sender is MenuItem { Tag: string task } && ViewModel is { } vm)
         {
             var index = vm.Queue.ToList().FindIndex(card => card.IsSelected);
             AppHost.Get<WindowService>().OpenSu(task, index >= 0 ? [vm.QueuedPaths[index]] : vm.QueuedPaths.ToList());

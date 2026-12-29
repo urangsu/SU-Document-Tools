@@ -37,6 +37,7 @@ public sealed partial class RadialViewModel(UserDataStore store, ILocalizer loc,
     [ObservableProperty] private bool _tickProgress;
 
     /// <summary>How large a group's ring is (Edit Donut Size → Group ring size).</summary>
+    [ObservableProperty] private bool _actionFan;
     [ObservableProperty] private double _groupRingSize = 1;
 
     /// <summary>How wide a group's ring spreads (Edit Donut Size → Group ring spread).</summary>
@@ -565,6 +566,7 @@ public sealed partial class RadialViewModel(UserDataStore store, ILocalizer loc,
         SliceOpacity = Math.Clamp(store.Settings.Donut.Opacity, DonutSettings.MinOpacity, 1);
         ShowCaptions = store.Settings.Donut.ShowCaptions;
         TickProgress = store.Settings.Theme.ProgressRing == ProgressRingStyle.Ticks;
+        ActionFan = store.Settings.Donut.ActionFan;
         GroupRingSize = DonutSettings.ClampGroupRingSize(store.Settings.Donut.GroupRingSize);
         GroupRingSpread = DonutSettings.ClampGroupRingSpread(store.Settings.Donut.GroupRingSpread);
         FlipKey = store.Settings.Donut.EffectiveFlipKey(store.Settings.Triggers);

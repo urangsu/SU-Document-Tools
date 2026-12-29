@@ -53,7 +53,7 @@
                  ProgressCaption="{Binding ProgressCaption}"
                  LabelScale="{Binding LabelScale}"
                  DefaultShow="{Binding DefaultShow}"
-                 GroupRingSize="{Binding GroupRingSize}"
+                 ActionFan="{Binding ActionFan}" GroupRingSize="{Binding GroupRingSize}"
                  GroupRingSpread="{Binding GroupRingSpread}"
                  ReserveSubRing="{Binding ReserveSubRing}"
                  CanFlip="{Binding CanFlip}"

@@ -36,7 +36,21 @@
   </UserControl.Styles>
 
   <StackPanel Spacing="22">
-    <TextBlock Classes="h1" Text="{DynamicResource home.title}" />
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Classes="ghost" Content="문서 도구 ▾" VerticalAlignment="Center">
+        <Button.Flyout>
+          <MenuFlyout>
+            <MenuItem Header="전체 · 부분 OCR" Tag="su-ocr" Click="OnSu" />
+            <MenuItem Header="TXT 내보내기" Tag="su-txt" Click="OnSu" />
+            <MenuItem Header="Excel 내보내기" Tag="su-excel" Click="OnSu" />
+            <MenuItem Header="ECM 등록" Tag="su-ecm" Click="OnSu" />
+            <Separator />
+            <MenuItem Header="문서 도구 열기" Tag="su-home" Click="OnSu" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
+      <TextBlock Classes="h1" Text="{DynamicResource home.title}" />
+    </DockPanel>
 
     <!-- macOS without Accessibility permission: the drag gesture can't work yet. Gone once it is given. -->
     <Border IsVisible="{Binding NeedsAccessibility}" Background="{DynamicResource AccentFaintBrush}"
@@ -77,14 +91,6 @@
                    Text="{Binding DropHint}" />
       </StackPanel>
     </Border>
-
-    <StackPanel Orientation="Horizontal" Spacing="8">
-      <Button Classes="accent" Content="SU 문서 도구" Tag="su-home" Click="OnSu" />
-      <Button Content="전체 · 부분 OCR" Tag="su-ocr" Click="OnSu" />
-      <Button Content="TXT" Tag="su-txt" Click="OnSu" />
-      <Button Content="Excel" Tag="su-excel" Click="OnSu" />
-      <Button Content="ECM 등록" Tag="su-ecm" Click="OnSu" />
-    </StackPanel>
 
     <!-- The queue: files to convert together, in the order shown. Drag a card to change its place; the X takes it out. -->
     <StackPanel x:Name="QueueArea" IsVisible="{Binding HasQueue}" Spacing="10" DragDrop.AllowDrop="True">

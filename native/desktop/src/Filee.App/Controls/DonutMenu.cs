@@ -111,6 +111,10 @@ public sealed partial class DonutMenu : Control
         AvaloniaProperty.Register<DonutMenu, bool>(nameof(TickProgress));
     public static readonly StyledProperty<string?> ProgressCaptionProperty =
         AvaloniaProperty.Register<DonutMenu, string?>(nameof(ProgressCaption));
+    public static readonly StyledProperty<bool> ActionFanProperty =
+        AvaloniaProperty.Register<DonutMenu, bool>(nameof(ActionFan));
+    public bool ActionFan { get => GetValue(ActionFanProperty); set => SetValue(ActionFanProperty, value); }
+
     public static readonly StyledProperty<double> GroupRingSizeProperty =
         AvaloniaProperty.Register<DonutMenu, double>(nameof(GroupRingSize), 1);
     public static readonly StyledProperty<double> GroupRingSpreadProperty =
@@ -183,12 +187,12 @@ public sealed partial class DonutMenu : Control
 
     static DonutMenu()
     {
-        AffectsMeasure<DonutMenu>(OuterRadiusProperty, ReserveSubRingProperty, GroupRingSizeProperty);
+        AffectsMeasure<DonutMenu>(OuterRadiusProperty, ReserveSubRingProperty, ActionFanProperty, GroupRingSizeProperty);
         AffectsRender<DonutMenu>(HoleRatioProperty, SliceOpacityProperty, CenterTitleProperty, CenterSubtitleProperty, CenterNoticeProperty,
             IsEditModeProperty, SliceBrushProperty, SliceBorderBrushProperty, CenterBrushProperty, AccentBrushProperty,
             OnAccentBrushProperty, ForegroundProperty, SecondaryForegroundProperty, SuccessBrushProperty, CornerRadiusProperty,
             CenterHintProperty, CenterHintWheelProperty, ShowCaptionsProperty, LabelScaleProperty, DefaultShowProperty,
-            GroupRingSizeProperty, GroupRingSpreadProperty, TickProgressProperty, ProgressCaptionProperty);
+            ActionFanProperty, GroupRingSizeProperty, GroupRingSpreadProperty, TickProgressProperty, ProgressCaptionProperty);
         ItemsProperty.Changed.AddClassHandler<DonutMenu>((d, _) => d.OnItemsChanged());
         HeldGroupIdProperty.Changed.AddClassHandler<DonutMenu>((d, _) => d.OnHeldGroupChanged());
     }
@@ -489,7 +493,8 @@ public sealed partial class DonutMenu : Control
             var (inner, outer) = SubRadii;
             var parentMid = DonutGeometry.MidAngle(_expanded, Count);
             var subSpan = SubSpanOf(children.Count);
-            var sub = DonutGeometry.SubIndexAt(Center, p, inner, outer, parentMid, children.Count, subSpan);
+            var sub = ActionFan ? FanHit(p, children.Count, parentMid, subSpan)
+                : DonutGeometry.SubIndexAt(Center, p, inner, outer, parentMid, children.Count, subSpan);
             if (sub >= 0)
                 return new DonutHit(DonutHitKind.SubSegment, _expanded, sub);
             // On the way out to the ring the pointer crosses the gap before it: there it still belongs to the group, or
@@ -506,7 +511,7 @@ public sealed partial class DonutMenu : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var side = SideFor(OuterRadius, ReserveSubRing || (!IsEditMode && Items?.Any(i => i.IsGroup) == true), GroupRingSize);
+        var side = SideFor(OuterRadius, ReserveSubRing || (!IsEditMode && Items?.Any(i => i.IsGroup) == true), GroupRingSize, ActionFan);
         return new Size(side, side);
     }
 

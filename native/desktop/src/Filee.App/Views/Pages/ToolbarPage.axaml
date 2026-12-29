@@ -405,6 +405,7 @@
                 <Slider x:Name="OpacitySlider" Grid.Column="1" Minimum="10" Maximum="100" Value="{Binding SliceOpacity}" AutomationProperties.Name="{DynamicResource toolbar.opacity}" />
                 <TextBlock Grid.Column="2" Classes="caption" MinWidth="44" VerticalAlignment="Center" TextAlignment="Right" Text="{Binding SliceOpacityText}" />
               </Grid>
+              <CheckBox Content="하위 작업을 아이콘과 이름으로 펼치기" IsChecked="{Binding ActionFan}" />
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" SharedSizeGroup="LookName" />

@@ -23,12 +23,35 @@ foreach (var p in store.Profiles.Where(p=>p.Id=="pdf"||p.Id=="images")) {
   if (!p.PresetIds.Contains("su-ecm") || !p.PresetIds.Contains("su-read")) throw new Exception(p.Id);
   if (p.Id=="pdf" && !p.PresetIds.Contains("su-pdf")) throw new Exception("PDF group");
 }
-foreach (var group in new[]{"su-read","su-pdf"}) {
-  var preset = store.Presets.Single(k=>k.Id==group);
-  if (!preset.IsGroup || preset.SubPresetIds.Count != (group=="su-read"?5:4)) throw new Exception(group);
-  foreach (var id in preset.SubPresetIds)
-    if (!store.Presets.Any(k=>k.Id==id && k.IsTool)) throw new Exception(id);
-}
+var pdf = store.Profiles.Single(p => p.Id=="pdf");
+string[] original = ["to-png","to-jpg","to-docx","to-xlsx","pdf-slides","to-txt","to-hwpx","to-hwp"];
+string[] back = ["pdf-edit","pdf-split","merge-pdf","compress-pdf","remove-metadata","to-tiff","to-html","zip-all"];
+string[] pdfTools = ["merge-pdf","to-png","pdf-split","tool-pdf-pages","pdf-rotate-left","pdf-rotate-right"];
+if (!pdf.PresetIds.Take(original.Length).SequenceEqual(original) || !pdf.BackPresetIds!.SequenceEqual(back))
+    throw new Exception("Original PDF toolbar changed");
+var group = store.Presets.Single(k=>k.Id=="su-pdf");
+if (!group.IsGroup || !group.SubPresetIds.SequenceEqual(pdfTools) ||
+    pdfTools.Any(id => !store.Presets.Any(p=>p.Id==id && !p.IsGroup)))
+    throw new Exception("Missing native PDF actions");
+var read = store.Presets.Single(k=>k.Id=="su-read");
+if (!read.IsGroup || read.SubPresetIds.Count!=5 ||
+    read.SubPresetIds.Any(id=>!store.Presets.Any(p=>p.Id==id && p.IsTool)))
+    throw new Exception("OCR group");
+store.Settings.SchemaVersion = 158;
+store.Settings.Donut.ActionFan = false;
+store.SaveSettings();
+pdf.PresetIds = ["su-read","su-pdf","su-ecm",..original];
+group.SubPresetIds = ["su-merge","su-render","su-split","su-edit"];
+var edited = store.Profiles.Single(p=>p.Id=="images");
+edited.PresetIds = ["su-read","to-jpg","to-png"];
+store.SaveLibrary();
+var loaded = new UserDataStore(store.Directory);
+loaded.Load();
+if (loaded.Settings.Donut.ActionFan || !loaded.Profiles.Single(p=>p.Id=="pdf").PresetIds.Take(original.Length).SequenceEqual(original)
+    || !loaded.Presets.Single(p=>p.Id=="su-pdf").SubPresetIds.SequenceEqual(pdfTools)
+    || !loaded.Profiles.Single(p=>p.Id=="images").PresetIds.SequenceEqual(edited.PresetIds))
+    throw new Exception("Upgrade changed an edited profile or failed to restore native actions");
+Console.WriteLine("Filee toolbar order, native PDF actions and custom profile persistence passed");
 
 var clicked = Path.Combine(Directory.CreateTempSubdirectory().FullName, "한글 문서.pdf");
 File.WriteAllText(clicked, "");

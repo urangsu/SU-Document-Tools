@@ -692,6 +692,31 @@ internal static class SettingsMigrations
         settings.SchemaVersion = AppSettings.CurrentSchemaVersion;
     }
 
+    // Match only the original SU layout. User-edited toolbar order and groups stay intact.
+    private static bool UpgradeSuDefaults(List<Preset> presets, List<ToolbarProfile> profiles)
+    {
+        var changed = false;
+        var defaults = BuiltInData.CreateProfiles();
+        foreach (var profile in profiles.Where(p => p.Id is "pdf" or "images" or "office" or "text"))
+        {
+            var next = defaults.First(p => p.Id == profile.Id).PresetIds;
+            var previous = next.Where(id => id.StartsWith("su-")).Concat(next.Where(id => !id.StartsWith("su-")));
+            if (profile.PresetIds?.SequenceEqual(previous) != true)
+                continue;
+            profile.PresetIds = [.. next];
+            changed = true;
+        }
+        if (presets.FirstOrDefault(p => p.Id == "su-pdf" && p.IsGroup) is { } group
+            && group.SubPresetIds?.SequenceEqual(["su-merge", "su-render", "su-split", "su-edit"]) == true
+            && new[] { "merge-pdf", "to-png", "pdf-split", "tool-pdf-pages", "pdf-rotate-left", "pdf-rotate-right" }
+                .All(id => presets.Any(p => p.Id == id)))
+        {
+            group.SubPresetIds = BuiltInData.CreatePresets().First(p => p.Id == group.Id).SubPresetIds;
+            changed = true;
+        }
+        return changed;
+    }
+
     /// <summary>Upgrades presets and profiles written with settings schema <paramref name="from"/>.</summary>
     /// <returns>True when something was added.</returns>
     public static bool ApplyToLibrary(int from, List<Preset> presets, List<ToolbarProfile> profiles)
@@ -1654,6 +1679,8 @@ internal static class SettingsMigrations
                 changed |= AddLikeNewLibrary(presets, "to-mid");
             changed |= LearnExtensions(profiles, out _, ["mxl"]);
         }
+        if (from < 159)
+            changed |= UpgradeSuDefaults(presets, profiles);
         return changed;
     }
 

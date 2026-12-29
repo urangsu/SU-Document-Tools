@@ -4,8 +4,9 @@
 
 [KnifeLemon/Filee 2.8.0](https://github.com/KnifeLemon/Filee/tree/9b9653ccd1a894c733f452b8b487d6acc26b9ea5)의 데스크톱 소스를 이 저장소에서 직접 관리합니다. 원본의 [MIT 라이선스](native/desktop/LICENSE)와 [외부 구성요소 고지](native/desktop/THIRD-PARTY-NOTICES.md)를 유지했습니다. Windows UI Automation은 [Interop.UIAutomationClient](native/UIAutomation-LICENSE.txt)를 사용합니다. 원본 Filee 설치 없이 개발할 수 있습니다. 별도 설치 패키지는 아직 만들지 않습니다.
 
-- C#과 Avalonia의 원형 메뉴에서 클릭한 파일의 PDF 또는 OCR 하위 작업을 고릅니다. PDF는 병합, 이미지 변환, 분리, 편집을 지원합니다. OCR은 미리보기, TXT, Excel, 검색 PDF, 세금계산서 검토를 지원합니다.
-- OCR·PDF 처리 창은 Python과 Qt를 사용합니다. 같은 사용자와 작업본의 요청은 한 창에서 순차 처리합니다. 미리보기는 작업 이력에 추가하지 않습니다. 90초 동안 작업이 없으면 OCR 세션 캐시를 비웁니다.
+- 탐색기에서 파일 위에 Ctrl+우클릭 또는 Ctrl+좌클릭하면 C#과 Avalonia로 만든 Filee 원형 메뉴가 열립니다. 기본 변환을 앞에 두고 PDF에 OCR, PDF 작업 그룹과 ECM 등록을 추가했습니다. 홈에서는 오른쪽 위 ‘문서 도구 ▾’로 SU 기능을 엽니다.
+- PDF 그룹에서 Filee의 병합, PNG 변환, 분할, 페이지 순서 변경·삭제, 좌우 회전을 사용합니다. OCR 그룹에는 미리보기, TXT, Excel, 검색 PDF, 세금계산서 검토가 있습니다. Excel 출력은 셀 양 끝의 공백을 제거하고 단어 사이 공백과 빈 열의 위치는 보존합니다.
+- 별도 SU 문서 도구의 OCR·PDF 처리 창은 Python과 Qt를 사용합니다. 같은 사용자와 작업본의 요청은 한 창에서 순차 처리합니다. 미리보기는 작업 이력에 추가하지 않습니다. 90초 동안 작업이 없으면 OCR 세션 캐시를 비웁니다.
 - 새 프로필은 원본 옆 SU 결과에 저장합니다. 저장 위치는 일반 설정에서 변경합니다. 완료 후 결과 폴더에서 필요한 파일만 확인합니다. OCR 작업 기록은 실행 중에만 유지됩니다. 세금계산서 검토 결과는 창에서 Excel로 직접 저장합니다.
 - 원본 SU OCR V1과 내부 데이터는 별개로 관리합니다. 한국어 인식 모델과 글꼴은 공개 자료입니다. 회사 승인과 사내 환경 검증은 별도입니다. 아래 Python 기능과 로컬 통신 제한은 데스크톱 전체에 적용되지 않습니다.
 

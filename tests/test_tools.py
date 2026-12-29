@@ -87,6 +87,23 @@ class Tests(unittest.TestCase):
         self.assertTrue({"요약","세금계산서","품목","확인필요","원본좌표","P001","P002"}.issubset(wb.sheetnames))
         formula=[c for row in wb["원본좌표"] for c in row if c.value=="=2+2"]
         self.assertEqual(len(formula),1);self.assertEqual(formula[0].data_type,"s")
+    def test_excel_trims_edges_without_shifting_cells_or_changing_source(self):
+        values = ["\t  알루미늄  판  A\u3000", "\xa0 \t", "  00125  ", "  =2+2  "]
+        spans = [Span(1,t,x,0,x+30,10,.91,"ocr") for x,t in zip(range(0,400,100),values)]
+        spans[0].first_text = "  알루미늄 판  "
+        spans.extend([Span(1,"  가  ",0,30,10,40,.91,"ocr"),
+                      Span(1,"  나  ",12,30,22,40,.91,"ocr")])
+        path = self.d/"trim.xlsx"
+        export_workbook(spans,path,"sample.pdf")
+        wb = load_workbook(path)
+        self.addCleanup(wb.close)
+        sheet = wb["P001"]
+        self.assertEqual([c.value for c in sheet[2]],["알루미늄  판  A",None,"00125","=2+2"])
+        self.assertEqual(sheet["D2"].data_type,"s")
+        self.assertEqual(sheet["A3"].value,"가 | 나")
+        self.assertEqual(wb["원본좌표"]["I2"].value,"알루미늄 판")
+        self.assertEqual([s.text for s in spans[:4]],values)
+
     def test_amount_mismatch_and_lowconfidence(self):
         spans=self.fixture()
         for s in spans:

@@ -462,7 +462,9 @@ public sealed class RadialController(
         }
 
         // Merged PDFs, joined clips, slideshows, merged pictures and stacked GeoTIFF bands follow the order the user picks.
-        if ((preset.TargetFormat == "pdf" && preset.Pdf.MergeIntoSingle || preset.JoinsIntoOneMedia || preset.JoinsImages || preset.StacksBands) && sources.Count > 1)
+        var addPdf = preset.Id == "merge-pdf" && preset.Pdf.MergeIntoSingle && web is null && sources.Count == 1
+            && Path.GetExtension(sources[0]).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+        if (addPdf || (preset.TargetFormat == "pdf" && preset.Pdf.MergeIntoSingle || preset.JoinsIntoOneMedia || preset.JoinsImages || preset.StacksBands) && sources.Count > 1)
         {
             KeepKeyboard(); // for the order window
             Close(animate: false);
@@ -576,6 +578,13 @@ public sealed class RadialController(
         var onJob = _onJob;
         try
         {
+            if (files.Count == 1 && preset.Id == "merge-pdf")
+            {
+                files = await windows.PickAdditionalPdfsAsync(files[0]);
+                if (files.Count < 2)
+                    return;
+                keepOrder = false;
+            }
             // The queue's order is the one the user already set on the Home page: the chooser only shows for a merge that
             // has more to pick (the layout of merged pictures, the music of merged videos).
             var videos = preset is { JoinsIntoOneMedia: true, TargetFormat: "mp4", Media.Slideshow: false };
@@ -1277,7 +1286,7 @@ public sealed class RadialController(
         var scaling = OperatingSystem.IsMacOS() ? 1 : screen?.Scaling ?? 1;
 
         // Window size follows the donut size (SizeToContent); compute it up front to centre on the cursor.
-        var side = DonutMenu.SideFor(viewModel.OuterRadius, viewModel.ReserveSubRing, viewModel.GroupRingSize);
+        var side = DonutMenu.SideFor(viewModel.OuterRadius, viewModel.ReserveSubRing, viewModel.GroupRingSize, viewModel.ActionFan);
         var sidePx = (int)Math.Ceiling(side * scaling);
         var position = WindowPosition(cursor, screen?.WorkingArea, sidePx);
 

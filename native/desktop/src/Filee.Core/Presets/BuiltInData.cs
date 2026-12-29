@@ -57,7 +57,7 @@ public static class BuiltInData
         new() { Id = "su-read", Name = "OCR", TargetFormat = Preset.GroupTarget, Kind = PresetKind.Group,
             SubPresetIds = ["su-ocr", "su-txt", "su-excel", "su-search", "su-invoice"] },
         new() { Id = "su-pdf", Name = "PDF", TargetFormat = Preset.GroupTarget, Kind = PresetKind.Group,
-            SubPresetIds = ["su-merge", "su-render", "su-split", "su-edit"] },
+            SubPresetIds = ["merge-pdf", "to-png", "pdf-split", "tool-pdf-pages", "pdf-rotate-left", "pdf-rotate-right"] },
         new() { Id = "su-merge", Name = "병합", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
         new() { Id = "su-render", Name = "이미지 변환", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
         new() { Id = "su-split", Name = "분리", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
@@ -1021,11 +1021,11 @@ public static class BuiltInData
         {
             (List<string> Front, List<string> Back) layout = profile.Id switch
             {
-                "images" => (["su-read", "su-ecm", "to-png", "to-jpg", "to-webp", "to-gif", "to-pdf", "merge-pdf", "trace-svg"],
+                "images" => (["to-png", "to-jpg", "to-webp", "to-gif", "to-pdf", "merge-pdf", "trace-svg", "su-read", "su-ecm"],
                     ["tool-crop", "rotate", "remove-background", "merge-images", "compress-image", "half-size", "tool-image-edit", "zip-all"]),
-                "pdf" => (["su-read", "su-pdf", "su-ecm", "to-png", "to-jpg", "to-docx", "to-xlsx", "pdf-slides", "to-txt", "to-hwpx", "to-hwp"],
+                "pdf" => (["to-png", "to-jpg", "to-docx", "to-xlsx", "pdf-slides", "to-txt", "to-hwpx", "to-hwp", "su-read", "su-pdf", "su-ecm"],
                     ["pdf-edit", "pdf-split", "merge-pdf", "compress-pdf", "remove-metadata", "to-tiff", "to-html", "zip-all"]),
-                "office" => (["su-txt", "su-excel", "su-ecm", "to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-txt", "to-png", "merge-pdf"],
+                "office" => (["to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-txt", "to-png", "merge-pdf", "su-txt", "su-excel", "su-ecm"],
                     ["translate", "to-md", "pdf-long-image", "zip-all"]),
                 "spreadsheets" => (["to-pdf", "to-xlsx", "to-csv", "to-hwpx", "to-hwp", "merge-pdf"],
                     ["tool-sheet-studio", "to-docx", "to-vcf", "to-ics", "zip-all"]),
@@ -1033,7 +1033,7 @@ public static class BuiltInData
                     ["to-odp", "pdf-long-image", "to-docx", "zip-all"]),
                 "hwp" => (["to-pdf", "to-docx", "to-hwpx", "to-hwp", "to-png", "to-txt", "merge-pdf"],
                     ["to-html", "to-odt", "pdf-long-image", "zip-all"]),
-                "text" => (["su-txt", "su-excel", "su-ecm", "to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-html", "to-txt"],
+                "text" => (["to-pdf", "to-hwpx", "to-hwp", "to-docx", "to-html", "to-txt", "su-txt", "su-excel", "su-ecm"],
                     ["translate", "to-md", "to-odt", "merge-pdf", "zip-all"]),
                 "ebooks" => (["to-pdf", "to-epub", "to-docx", "to-txt", "to-azw3", "to-kepub"], ["translate", "to-md", "zip-all"]),
                 // Every frame as pictures stays behind a flip: a missed front slice must not create thousands of files.

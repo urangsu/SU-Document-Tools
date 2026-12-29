@@ -133,6 +133,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         HoleRatio = store.Settings.Donut.HoleRatio * 100;
         SliceOpacity = Math.Clamp(store.Settings.Donut.Opacity, DonutSettings.MinOpacity, 1) * 100;
         ShowCaptions = store.Settings.Donut.ShowCaptions;
+        ActionFan = store.Settings.Donut.ActionFan;
         GroupRingSize = DonutSettings.ClampGroupRingSize(store.Settings.Donut.GroupRingSize) * 100;
         GroupRingSpread = DonutSettings.ClampGroupRingSpread(store.Settings.Donut.GroupRingSpread) * 100;
         SliceLabelChoices = [.. LabelShows.Select(v => new Choice<LabelShow>(v, loc[LabelShowKey(v)]))];
@@ -462,6 +463,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
 
     /// <summary>The output format under the slices' names (Edit Donut Size → Show output format).</summary>
     [ObservableProperty] private bool _showCaptions;
+    [ObservableProperty] private bool _actionFan;
 
     /// <summary>How large a group's ring is, in percent (Edit Donut Size → Group ring size).</summary>
     [ObservableProperty]
@@ -711,6 +713,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
     partial void OnHoleRatioChanged(double value) => SaveAppearance();
     partial void OnSliceOpacityChanged(double value) => SaveAppearance();
     partial void OnShowCaptionsChanged(bool value) => SaveAppearance();
+    partial void OnActionFanChanged(bool value) => RingChanged();
     partial void OnGroupRingSizeChanged(double value) => RingChanged();
     partial void OnGroupRingSpreadChanged(double value) => RingChanged();
 
@@ -765,6 +768,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         _store.Settings.Donut.HoleRatio = Math.Round(HoleRatio) / 100;
         _store.Settings.Donut.Opacity = Math.Round(SliceOpacity) / 100;
         _store.Settings.Donut.ShowCaptions = ShowCaptions;
+        _store.Settings.Donut.ActionFan = ActionFan;
         _store.Settings.Donut.GroupRingSize = DonutSettings.ClampGroupRingSize(GroupRingSize / 100);
         _store.Settings.Donut.GroupRingSpread = DonutSettings.ClampGroupRingSpread(GroupRingSpread / 100);
         // Quietly, and once the slider rests: re-applying every setting for each pixel a slider moved made them stick.

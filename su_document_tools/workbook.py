@@ -11,8 +11,11 @@ from .safety import atomic_output, ToolError
 def put(ws,r,c,v):
     cell=ws.cell(r,c)
     if isinstance(v,str):
-        # Preserve as literal string even if beginning with =,+,-,@.
-        cell.value=v;cell.data_type="s"
+        # Trim only the cell edges. Keep internal spacing and never evaluate OCR as a formula.
+        text = v.strip()
+        cell.value = text or None
+        if text:
+            cell.data_type = "s"
     else:cell.value=v
     return cell
 
@@ -44,7 +47,7 @@ def build_grid(spans):
         line=[""]*len(starts)
         for s in group:
             idx=min(range(len(starts)),key=lambda i:abs(starts[i]-s.x0))
-            line[idx]=(" | ".join(x for x in [line[idx],s.text] if x))
+            line[idx] = " | ".join(filter(None, (line[idx], s.text.strip())))
         matrix.append(line)
     return starts,matrix
 

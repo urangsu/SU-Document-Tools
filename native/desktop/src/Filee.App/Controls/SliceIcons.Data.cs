@@ -148,6 +148,14 @@ internal static partial class SliceIcons
     /// </summary>
     private static readonly Dictionary<string, string> DefaultData = new()
     {
+        ["su-read"] = "text-recognition",
+        ["su-ocr"] = "text-recognition",
+        ["su-excel"] = "file-table-outline",
+        ["su-txt"] = "file-document-outline",
+        ["su-ecm"] = "upload-outline",
+        ["su-search"] = "file-pdf-box",
+        ["su-invoice"] = "file-document-edit-outline",
+        ["su-pdf"] = "file-pdf-box",
         ["half-size"] = "resize",
         ["double-size"] = "resize",
         ["grayscale"] = "image-filter-black-white",

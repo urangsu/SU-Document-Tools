@@ -50,8 +50,9 @@ public sealed partial class DonutMenu
     /// <summary>
     /// Width and height of a donut of <paramref name="outerRadius"/>, with room for group rings when asked.
     /// </summary>
-    public static double SideFor(double outerRadius, bool subRing, double ringSize = 1) =>
-        2 * (outerRadius + PopOut + 14 + (subRing ? SubRingSpaceFor(outerRadius, ringSize) : 0));
+    public static double SideFor(double outerRadius, bool subRing, double ringSize = 1, bool actionFan = false) =>
+        2 * (outerRadius + PopOut + 14 + (!subRing ? 0 : actionFan
+            ? 124 * FanScale(outerRadius, ringSize) : SubRingSpaceFor(outerRadius, ringSize)));
 
     // Group slices: the one fanned out (-1 none), the one still drawn while its ring folds away, and the hovered
     // slice of the ring.
@@ -91,7 +92,8 @@ public sealed partial class DonutMenu
     /// </summary>
     private double RingScale => RingScaleFor(OuterRadius, GroupRingSize);
 
-    internal (double Inner, double Outer) SubRadii =>
+    internal (double Inner, double Outer) SubRadii => ActionFan
+        ? (OuterRadius + PopOut + 6 * FanSize, OuterRadius + PopOut + 124 * FanSize) :
         (OuterRadius + PopOut + SubGap * RingScale, OuterRadius + PopOut + (SubGap + SubBand) * RingScale);
 
     /// <summary>How far past an open ring (and the gap before it) the pointer still counts as on its way to it.</summary>
@@ -113,7 +115,8 @@ public sealed partial class DonutMenu
         _expanded >= 0 && Distance(p, Center) > (InnerRadius + OuterRadius) / 2 && InFan(p, _expanded);
 
     /// <summary>Width of each slice of a ring of <paramref name="count"/>.</summary>
-    private double SubSpanOf(int count) =>
+    private double SubSpanOf(int count) => ActionFan && count > 0
+        ? Math.Min(2 * Math.PI / count, 2 * Math.Asin(59 * FanSize / FanRadius) * GroupRingSpread) :
         DonutGeometry.SubSpan(DonutGeometry.Span(Count), count, (SubRadii.Inner + SubRadii.Outer) / 2, GroupRingSpread,
             DonutGeometry.MinSubWidth * RingScale);
 
@@ -498,6 +501,14 @@ public sealed partial class DonutMenu
         var scale = 0.8 + 0.2 * t;
         var transform = Matrix.CreateTranslation(-anchor.X, -anchor.Y) * Matrix.CreateScale(scale, scale) *
                         Matrix.CreateTranslation(anchor.X, anchor.Y) * SliceFlipTransform(oldFace, group);
+
+        if (ActionFan)
+        {
+            using (context.PushTransform(transform))
+            using (context.PushOpacity(Math.Clamp(t, 0, 1) * opening))
+                DrawFan(context, center, bold, children, parentMid, subSpan, expanded ? subHover : -1);
+            return;
+        }
 
         // The ring's labels scale with the ring (RingScale), not the donut: they scale with the shape they sit in.
         var labels = LabelPlan(children, center, inner, outer,

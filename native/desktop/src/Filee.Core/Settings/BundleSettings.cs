@@ -48,6 +48,7 @@ public sealed class BundleDonut
     public double? HoleRatio { get; set; }
     public double? Opacity { get; set; }
     public bool? ShowCaptions { get; set; }
+    public bool? ActionFan { get; set; }
     public double? GroupRingSize { get; set; }
     public double? GroupRingSpread { get; set; }
     public string? FlipKey { get; set; }
@@ -94,6 +95,7 @@ public sealed partial class BundleSettings
             HoleRatio = settings.Donut.HoleRatio,
             Opacity = settings.Donut.Opacity,
             ShowCaptions = settings.Donut.ShowCaptions,
+            ActionFan = settings.Donut.ActionFan,
             GroupRingSize = settings.Donut.GroupRingSize,
             GroupRingSpread = settings.Donut.GroupRingSpread,
             FlipKey = settings.Donut.FlipKey,
@@ -175,6 +177,8 @@ public sealed partial class BundleSettings
             to.Opacity = Math.Clamp(opacity, DonutSettings.MinOpacity, 1);
         if (source.ShowCaptions is { } captions)
             to.ShowCaptions = captions;
+        if (source.ActionFan is { } fan)
+            to.ActionFan = fan;
         if (source.GroupRingSize is { } size)
             to.GroupRingSize = DonutSettings.ClampGroupRingSize(size);
         if (source.GroupRingSpread is { } spread)

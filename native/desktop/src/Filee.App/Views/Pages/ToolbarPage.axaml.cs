@@ -79,7 +79,7 @@ public partial class ToolbarPage : UserControl
     private static readonly HashSet<string> LookProperties =
     [
         nameof(ToolbarPageViewModel.OuterRadius), nameof(ToolbarPageViewModel.HoleRatio), nameof(ToolbarPageViewModel.SliceOpacity),
-        nameof(ToolbarPageViewModel.ShowCaptions), nameof(ToolbarPageViewModel.GroupRingSize), nameof(ToolbarPageViewModel.GroupRingSpread),
+        nameof(ToolbarPageViewModel.ShowCaptions), nameof(ToolbarPageViewModel.ActionFan), nameof(ToolbarPageViewModel.GroupRingSize), nameof(ToolbarPageViewModel.GroupRingSpread),
         nameof(ToolbarPageViewModel.LabelScale), nameof(ToolbarPageViewModel.SliceLabels),
     ];
 
@@ -398,7 +398,7 @@ public partial class ToolbarPage : UserControl
         var scaling = ScalingOf(home);
         var frame = main.FrameSize ?? main.Bounds.Size;
         var window = new PixelRect(main.Position, PixelSize.FromSize(frame, scaling));
-        var current = DonutMenu.SideFor(donut.OuterRadius, donut.ReserveSubRing, donut.GroupRingSize);
+        var current = DonutMenu.SideFor(donut.OuterRadius, donut.ReserveSubRing, donut.GroupRingSize, donut.ActionFan);
         var dragged = AppHost.Get<UserDataStore>().Settings.DonutPreviewPlace is { X: { } dx, Y: { } dy } ? new PixelPoint(dx, dy) : (PixelPoint?)null;
         // Not on native Wayland, where a window can't place itself: it would only be made narrower.
         int? minWidth = moveWindow && main.WindowState == WindowState.Normal && !Filee.Platform.Linux.WaylandSupport.NativeWaylandRequested
