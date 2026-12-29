@@ -13,7 +13,8 @@ class Job:
     detail:str=""
 
 class JobQueue:
-    def __init__(self):
+    def __init__(self, on_idle=None):
+        self.on_idle=on_idle
         self._jobs=Queue();self.events=Queue();self.jobs={};self._lock=Lock()
         self._closing=False;self._thread=Thread(target=self._run,daemon=True);self._thread.start()
     def submit(self,title,action):
@@ -44,7 +45,11 @@ class JobQueue:
         return False
     def _run(self):
         while True:
-            job=self._jobs.get()
+            try:
+                job=self._jobs.get(timeout=90 if self.on_idle else None)
+            except Empty:
+                self.on_idle()
+                continue
             if job is None:self._jobs.task_done();break
             with self._lock:
                 if job.state=="cancelled":self._jobs.task_done();continue

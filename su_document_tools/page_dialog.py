@@ -1,13 +1,14 @@
 """Select pages and an optional proportional region without blocking the PDF worker."""
-from PySide6.QtCore import Qt, QRectF, QTimer
+from PySide6.QtCore import Qt, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QPlainTextEdit, QSpinBox, QVBoxLayout, QWidget)
 
 from .page_export import preview_bytes
 
 
 class Region(QWidget):
+    changed = Signal()
     def __init__(self):
         super().__init__()
         self.picture = QPixmap()
@@ -38,6 +39,7 @@ class Region(QWidget):
 
     def mousePressEvent(self, event):
         if event.button()==Qt.LeftButton and not self.picture.isNull() and self.bounds().contains(event.position()):
+            self.changed.emit()
             self.start = event.position()
             self.box = None
             self.update()
@@ -109,16 +111,28 @@ class PageDialog(QDialog):
         hint.setMaximumWidth(310)
         side.addWidget(hint)
         clear = QPushButton("영역 지우기")
+        self.reset_region = clear
         clear.clicked.connect(self.clear)
         side.addWidget(clear)
-        side.addStretch()
+        self.read = QPushButton("현재 페이지 인식 미리보기")
+        self.read.clicked.connect(self.recognize)
+        side.addWidget(self.read)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        self.text.setPlaceholderText("원문과 비교할 인식 결과가 여기에 표시됩니다.")
+        self.text.setMaximumWidth(310)
+        self.text.setMinimumHeight(90)
+        side.addWidget(self.text,1)
+        self.canvas.changed.connect(self.text.clear)
+        self.force.toggled.connect(self.text.clear)
+        self.reading = False
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setMaximumWidth(310)
         side.addWidget(self.status)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.go = buttons.button(QDialogButtonBox.Ok)
-        self.go.setText("저장 위치 선택")
+        self.go.setText("백그라운드로 저장" if host.output_rule else "저장 위치 선택")
         buttons.button(QDialogButtonBox.Cancel).setText("취소")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -128,11 +142,32 @@ class PageDialog(QDialog):
         self.page.valueChanged.connect(self.load)
         self.load(1)
 
+    def recognize(self):
+        from .extract import extract, rows
+        src, model, region = self.src, self.host.model, self.canvas.box
+        force, number = self.force.isChecked(), self.page.value()
+        pages = [number] if src.suffix.lower()==".pdf" else None
+        results = []
+        def work():
+            spans = extract(src, model, force_pdf=force, pages=pages, region=region)
+            results.append("\n".join("  ".join(s.text for s in row) for row in rows(spans)))
+        self.results = results
+        self.reading = True
+        self.text.clear()
+        for widget in (self.read,self.go,self.page,self.force,self.canvas,self.reset_region):
+            widget.setEnabled(False)
+        self.status.setText("인식 중…")
+        self.job = self.host.queue.preview(work)
+        self.timer.start(60)
+
     def clear(self):
+        self.text.clear()
         self.canvas.box = None
         self.canvas.update()
 
     def load(self, number):
+        self.read.setEnabled(False)
+        self.text.clear()
         self.page.setEnabled(False)
         self.go.setEnabled(False)
         self.status.setText("대기 중인 변환 후 미리보기를 표시합니다.")
@@ -149,6 +184,14 @@ class PageDialog(QDialog):
         if self.job.state in ("queued","running"):
             return
         self.timer.stop()
+        if self.reading:
+            self.reading = False
+            for widget in (self.read,self.go,self.force,self.canvas,self.reset_region):
+                widget.setEnabled(True)
+            self.page.setEnabled(self.page.maximum()>1)
+            self.text.setPlainText(self.results[0] if self.results else "")
+            self.status.setText(self.job.detail or "원문과 금액을 대조하세요.")
+            return
         if not self.results:
             self.status.setText(self.job.detail or "미리보기가 취소되었습니다.")
             return
@@ -158,6 +201,7 @@ class PageDialog(QDialog):
         self.page.setMaximum(count)
         self.page.setEnabled(count>1)
         self.go.setEnabled(not self.canvas.picture.isNull())
+        self.read.setEnabled(self.go.isEnabled())
         self.status.setText(f"전체 {count}페이지")
 
     def done(self, result):

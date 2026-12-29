@@ -36,3 +36,8 @@ logs/
 /Filee/
 /native/smoke/bin/
 /native/smoke/obj/
+/native/desktop/**/bin/
+/native/desktop/**/obj/
+!/native/ocr/*.onnx
+!/native/desktop/src/Filee.App/Assets/Icons/*.png
+!/native/desktop/src/Filee.App/Assets/WhatsNew/latest/*.webp

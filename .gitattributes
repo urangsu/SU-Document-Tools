@@ -1,1 +1,2 @@
-native/*.patch -text -whitespace
+native/desktop/** -whitespace
+native/ocr/** -text -whitespace

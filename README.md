@@ -1,39 +1,17 @@
-# SU Document Tools (0.5.0)
+# SU Document Tools 0.6 · 개발 버전
 
-기획재무 Windows 업무용 오프라인 문서 변환·OCR 검토 도구. 기존 SU OCR V1은 원상태로 보존하며, 이 프로젝트는 **별도 독립 프로토타입**입니다. 회사 문서·모델·실제 인식 결과는 저장소에 포함하지 않습니다.
+[개발 환경 및 확인 순서](native/START-KO.md) · [데스크톱 소스](native/desktop) · [내장 한국어 OCR](native/ocr)
 
-## Windows 기본 앱 · SU Filee
+[KnifeLemon/Filee 2.8.0](https://github.com/KnifeLemon/Filee/tree/9b9653ccd1a894c733f452b8b487d6acc26b9ea5)의 데스크톱 소스를 이 저장소에서 직접 관리합니다. 원본의 [MIT 라이선스](native/desktop/LICENSE)와 [외부 구성요소 고지](native/desktop/THIRD-PARTY-NOTICES.md)를 유지했습니다. Windows UI Automation은 [Interop.UIAutomationClient](native/UIAutomation-LICENSE.txt)를 사용합니다. 원본 Filee 설치 없이 개발할 수 있습니다. 별도 설치 패키지는 아직 만들지 않습니다.
 
-[Windows 실행 방법](native/START-KO.md) · [원본 Filee 고정 버전](https://github.com/KnifeLemon/Filee/tree/9b9653ccd1a894c733f452b8b487d6acc26b9ea5)
-
-- Windows용 배포 ZIP의 Start-SU-Filee.cmd가 기본 실행 경로입니다. 원본 C# / Avalonia 앱과 SharpHook 입력 처리를 유지합니다. 기존 변환, 앞뒷면 툴바와 편집기를 사용하고, SU OCR·TXT·Excel·ECM 작업은 별도 Python 도구 창으로 전달합니다. SU 창은 Filee에서 열 때 중복 전역 마우스 단축키를 등록하지 않습니다.
-- 소스 저장소에는 Windows 실행 파일 대신 고정한 원본에 적용하는 [패치](native/filee-su.patch)를 관리합니다. 개발용 Windows PC에서 Git, .NET 10 SDK, 승인된 NuGet 의존성이 준비된 경우 깨끗한 작업본에서 `.\native\build.ps1`을 실행합니다. 빌드는 원본을 다운로드해 패치를 적용하고 입력 테스트를 거쳐 Filee 폴더에 배포합니다. 이 과정은 설치된 사내 앱의 실행 단계와 별개입니다.
-- PDF 분리 및 Excel 내보내기를 포함한 SU 전용 도구는 아래 Python 환경을 사용합니다. 문서 OCR → 전체 · 부분 OCR에서 페이지 범위를 비우면 전체, `1,3-5`처럼 쓰면 선택 페이지만 읽습니다. 미리보기에서 지정한 영역은 모든 선택 페이지의 같은 비율 위치에 적용합니다. 텍스트가 있는 페이지도 OCR을 켜면 전체를 다시 인식합니다. Excel의 P001 등은 원본 페이지 번호입니다. TXT·Excel·JSON을 페이지별 별도 파일로 저장할 수 있습니다.
-- SU 파일 변환 → PDF 분리에서 한 페이지씩 또는 쉼표로 구분한 범위별로 분리합니다. 서로 겹치는 범위는 지원하지 않습니다. 묶음 작업 중 오류가 생기면 먼저 완성한 파일은 남습니다.
-- Filee의 기존 외부 연결 기능까지 차단한 제품은 아닙니다. 아래 로컬 보안 설명은 SU Python 도구 범위입니다.
-
-## 0.5 · Python 도구 설치 및 독립 실행
-
-1. 회사 승인 wheelhouse에 Qt, RapidOCR, ONNX Runtime 및 탐색기 연동용 pywin32와 의존 패키지를 준비합니다. 별도 가상환경을 만든 뒤 프로젝트 루트에서 아래 명령으로 설치합니다. 기존 SU OCR V1 설치와 모델을 덮어쓰지 않습니다.
-
-   ```powershell
-   py -3.14 -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install --no-index --find-links C:\ApprovedWheelhouse --no-build-isolation ".[qt,ocr,explorer]"
-   .\launch_windows.cmd
-   ```
-
-2. **문서 OCR**에서 [승인 모델 JSON](docs/OCR_VALIDATION.md)과 한글 검색 PDF용 TTF를 선택합니다. 모델과 글꼴 경로, 단축키를 사용자별 Qt 설정에 저장합니다. 일반 텍스트 PDF와 DOCX 추출은 모델 없이 가능합니다.
-3. 독립 실행한 Qt 화면은 Ctrl+우클릭이 초기값입니다. 기존에 저장한 조합은 유지됩니다. 원형 툴바 → 마우스 단축키에서 변경하며 감지 횟수를 확인할 수 있습니다. 이 화면의 문서·이미지·PDF 구성은 각각 3~10개 작업으로 편집하고 순서를 바꿉니다. Filee 본체의 툴바 설정과는 별개입니다.
-4. 원형 메뉴에서 클릭 또는 방향키와 Enter로 선택합니다. 가운데와 Esc는 닫기입니다. 여러 파일을 지정해 TXT, JSON, Excel, 검색 PDF를 만들면 저장할 폴더를 한 번 고르고 파일별로 처리합니다. 앱 안에서 Ctrl+V로 승인된 이미지를 붙여넣어 메모리에서 검토할 수도 있습니다.
-5. **백그라운드로**를 누르거나 다음 실행부터 `launch_windows.cmd --background`를 사용합니다. 트레이에서 열기, 원형 메뉴, 종료를 선택합니다. 트레이가 없으면 최소화합니다. 창의 X는 종료이며 작업 도중에는 종료가 보류됩니다. 재부팅 후 대기열은 복원되지 않습니다. Tk 대체 화면에서는 Qt 전용 기능을 사용할 수 없습니다.
+- C#과 Avalonia의 원형 메뉴에서 클릭한 파일의 PDF 또는 OCR 하위 작업을 고릅니다. PDF는 병합, 이미지 변환, 분리, 편집을 지원합니다. OCR은 미리보기, TXT, Excel, 검색 PDF, 세금계산서 검토를 지원합니다.
+- OCR·PDF 처리 창은 Python과 Qt를 사용합니다. 같은 사용자와 작업본의 요청은 한 창에서 순차 처리합니다. 미리보기는 작업 이력에 추가하지 않습니다. 90초 동안 작업이 없으면 OCR 세션 캐시를 비웁니다.
+- 새 프로필은 원본 옆 SU 결과에 저장합니다. 저장 위치는 일반 설정에서 변경합니다. 완료 후 결과 폴더에서 필요한 파일만 확인합니다. OCR 작업 기록은 실행 중에만 유지됩니다. 세금계산서 검토 결과는 창에서 Excel로 직접 저장합니다.
+- 원본 SU OCR V1과 내부 데이터는 별개로 관리합니다. 한국어 인식 모델과 글꼴은 공개 자료입니다. 회사 승인과 사내 환경 검증은 별도입니다. 아래 Python 기능과 로컬 통신 제한은 데스크톱 전체에 적용되지 않습니다.
 
 ### 탐색기 우클릭 메뉴
 
-Qt 앱에서 **일반 → 추가 옵션 표시에 ‘SU Document Tools로 변환’ 추가**를 켜세요. 파일 우클릭 → Windows 11의 추가 옵션 표시(Shift+F10) → SU Document Tools로 변환을 선택하면 커서에 원형 툴바가 열립니다. 지원하는 로컬 파일을 선택하세요. Windows 11 최상위 메뉴는 대상에 포함되지 않습니다.
-
-- 명시적으로 켤 때 현재 사용자의 `HKCU\Software\Classes\*\shell\SU.DocumentTools.Convert`에 등록합니다. 같은 설정을 끄면 해당 설치의 항목을 지웁니다. 설치 경로를 바꾸거나 삭제하기 전에 해제하세요. Filee와 Rayful의 항목은 변경하지 않습니다.
-- 현재 가상환경의 pythonw.exe와 고정된 실행 스크립트를 사용합니다. 사내 정책에서 사용자별 메뉴가 허용되어야 합니다. 회사 PC에서는 일반 사용자 권한으로 실행하세요.
-- Windows는 선택 파일마다 명령을 실행합니다. 사용자 전용 로컬 파이프로 앱에 전달하고, 마지막 요청 뒤 320ms 동안 추가로 들어오는 경로를 묶습니다. 파일이 많거나 실행이 느리면 선택이 나뉠 수 있으므로 개수를 확인하세요. 원형 툴바에서 작업을 고르기 전에는 변환하거나 등록하지 않습니다.
+SU 문서 도구의 일반 설정에서 추가 옵션 등록을 켜면 현재 사용자에게 SU 문서 변환 메뉴를 추가합니다. 개발 앱의 SU-Docs.exe에 선택 파일 경로를 전달합니다. 기존 Rayful 메뉴는 유지합니다.
 
 ### ECM 등록
 
@@ -41,41 +19,9 @@ Qt 앱에서 **일반 → 추가 옵션 표시에 ‘SU Document Tools로 변환
 
 메뉴가 없거나 여러 개이거나 회사 확장 프로그램이 탐색기 안에서만 노출되면 파일 위치를 엽니다. Windows 11에서는 우클릭 → 더 많은 옵션 표시도 확인하세요. Rayful의 메뉴와 설정은 변경하지 않으며 임의의 localhost 주소로 전송하지 않습니다. 메뉴 방식으로 연동할 수 없다면 담당자에게 공식 호출 규격, 필수 분류·권한 항목과 성공 응답 예시를 요청하세요.
 
-### 디자인 참고
+## Python 처리기 개발
 
-[Filee](https://github.com/KnifeLemon/Filee/tree/9b9653c)의 HomePage.axaml, Soft.axaml 및 DonutGeometry를 참고해 Qt로 구현했습니다. Styles/Icons.axaml에서 가져온 Pictogrammers의 Material Design Icons를 Qt SVG용으로 변환했습니다. [Apache 2.0 고지](docs/Material-Icons-LICENSE.txt)를 참고하세요. [MIT 고지](docs/Filee-LICENSE.txt)를 포함합니다.
-
-## 기본 설치 (승인된 환경에서만)
-
-- Python 3.12+ 및 승인된 오프라인 wheel 준비. 목표는 Windows 11 / Python 3.14이며 실제 Windows 배포는 아직 확인하지 않았습니다.
-- 승인된 wheel 디렉터리의 의존성을 설치한 뒤 프로젝트 루트에서 실행합니다. 인터넷에서 패키지나 모델을 자동 다운로드하지 않습니다.
-- `python -m su_document_tools.qt_ui` : **추천 Qt 네이티브 앱** (추가 PySide6-Essentials 6.10.2 의존성 필요).
-- `python -m su_document_tools.gui` : 기존 Tk 독립 화면.
-- Windows 오프라인 설치가 완료된 경우 `launch_windows.cmd` 실행: 프로젝트 전용 .venv의 Qt를 우선 사용하고 Qt가 없으면 오류 표시.
-- `python -m su_document_tools.cli --help` : 명령줄.
-- `python -m unittest discover -s tests -v` : synthetic 테스트.
-- 기존 회사 PC의 SU OCR 폴더와 가상환경을 덮어쓰지 않습니다. 새 전용 환경을 사용합니다.
-
-설치 예시 (회사 승인 offline wheelhouse에 필요한 의존성과 빌드 요구사항 모두 존재하는 경우):
-
-```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --no-index --find-links C:\ApprovedWheelhouse --no-build-isolation .
-.\.venv\Scripts\python.exe -m su_document_tools.gui
-```
-
-## 0.2 UI 업데이트
-
-- 로그인/웹서버 없는 실제 네이티브 Qt Widgets 데스크톱.
-- 홈·변환·문서 OCR·세금계산서 검토·대기열, 라이트/다크, 180ms hover·210ms 화면 전환.
-- 드래그 앤 드롭(로컬 파일만), Ctrl+O 선택, Ctrl+K 빠른 작업 팔레트, Tab/Enter 키 조작·ESC 닫기.
-- 이미지 품질·가로/세로 최대 크기, PDF 페이지 선택·회전·압축, ZIP, DOCX 텍스트.
-- 백그라운드 작업 진행 상태, 완료/실패·대기 중 취소. 실행 중 강제 취소는 지원하지 않음.
-- 원문 좌표와 첫 페이지 미리보기, 후보 필드/검산/품목 탭, Excel 내보내기.
-- Linux Qt offscreen 실제 앱에서 파일 drop, WEBP 생성 확인, 일반 PDF의 7개 후보값 인식 및 Excel 내보내기까지 검증. Windows 11 실제 화면은 별도 검증 필요. OCR 모델 검증은 아래 참고.
-
-Qt 오프라인 wheelhouse에 PySide6-Essentials 6.10.2, shiboken6 및 필요한 패키지를 준비한 경우 위 설치 명령의 프로젝트 지정 `.[qt]` 사용.
-`QT_QPA_PLATFORM=offscreen` (Linux 테스트 전용) 환경변수와 `python -m unittest discover -s tests -v`로 UI 및 코어 테스트 실행. Qt가 없는 환경에서는 UI 테스트만 skip.
+독립 Qt 화면은 개발용으로 `python -m su_document_tools.qt_ui`에서 확인합니다. Windows 기본 실행은 `launch_windows.cmd`입니다. 단위 테스트는 `python -m unittest discover -s tests -v`로 실행합니다. **개발 환경**에서 테스트에 사용하는 Python 패키지를 먼저 설치하세요.
 
 ## 지금 구현된 기능
 

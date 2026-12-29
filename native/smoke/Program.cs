@@ -20,6 +20,27 @@ Console.WriteLine($"Clicks={clicks}, drags={drags}");
 if (clicks!=2 || drags!=1) throw new Exception("gestures");
 foreach (var p in store.Profiles.Where(p=>p.Id=="pdf"||p.Id=="images")) {
   Console.WriteLine(p.Id+" "+string.Join(",",p.PresetIds));
-  foreach(var id in new[]{"su-txt","su-excel","su-ecm","su-ocr"})
-    if(!p.PresetIds.Contains(id)|| !store.Presets.Any(k=>k.Id==id && k.IsTool)) throw new Exception(id);
+  if (!p.PresetIds.Contains("su-ecm") || !p.PresetIds.Contains("su-read")) throw new Exception(p.Id);
+  if (p.Id=="pdf" && !p.PresetIds.Contains("su-pdf")) throw new Exception("PDF group");
 }
+foreach (var group in new[]{"su-read","su-pdf"}) {
+  var preset = store.Presets.Single(k=>k.Id==group);
+  if (!preset.IsGroup || preset.SubPresetIds.Count != (group=="su-read"?5:4)) throw new Exception(group);
+  foreach (var id in preset.SubPresetIds)
+    if (!store.Presets.Any(k=>k.Id==id && k.IsTool)) throw new Exception(id);
+}
+
+var clicked = Path.Combine(Directory.CreateTempSubdirectory().FullName, "한글 문서.pdf");
+File.WriteAllText(clicked, "");
+foreach (var label in new[] { "한글 문서", "한글 문서.pdf" })
+    if (Filee.Core.Platform.ClickTarget.Verify(label, [clicked], 1).Single() != clicked)
+        throw new Exception("Clicked file was lost");
+if (Filee.Core.Platform.ClickTarget.Verify("다른 파일", [clicked], 1).Count != 0 ||
+    Filee.Core.Platform.ClickTarget.Verify(null, [clicked], 1).Count != 0 ||
+    Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked], 2).Count != 0 ||
+    Filee.Core.Platform.ClickTarget.Verify("한글 문서", [], 0).Count != 0)
+    throw new Exception("Unconfirmed selection accepted");
+File.Delete(clicked);
+if (Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked], 1).Count != 0)
+    throw new Exception("Missing file accepted");
+Console.WriteLine("Clicked file and picker fallback checks passed");

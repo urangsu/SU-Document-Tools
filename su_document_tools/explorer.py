@@ -10,7 +10,7 @@ ENTRY = Path(__file__).with_name("explorer_entry.py").resolve()
 
 
 def command(pythonw):
-    native = ENTRY.parents[1] / "Filee" / "Filee.exe"
+    native = ENTRY.parents[1] / "build" / "desktop" / "SU-Docs.exe"
     if native.is_file() and "--filee-task" in sys.argv[1:2]:
         return f'"{native}" --convert "%1"'
     return f'"{pythonw}" -I "{ENTRY}" --convert "%1"'
@@ -46,11 +46,13 @@ def configure(enable):
     ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
 
 
-def activation(path):
+def activation(path, *, companion=False):
     """Send to the running instance or become the listener. Windows named pipes only."""
     from PySide6.QtCore import QLockFile, QDir, QThread
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     name = "SU.DocumentTools." + hashlib.sha256(str(Path.home()).encode()).hexdigest()[:24]
+    if companion:
+        name += ".OCR." + hashlib.sha256(str(ENTRY).encode()).hexdigest()[:16]
     server = QLocalServer()
     server.setSocketOptions(QLocalServer.UserAccessOption)
     # Windows permits several listeners on a pipe. Elect a single desktop first.
@@ -70,14 +72,17 @@ def activation(path):
         QThread.msleep(40)
     else:
         raise OSError("기존 SU Document Tools에 연결할 수 없습니다.")
-    client.write((path+"\n").encode("utf-8"))
+    payload = (path+"\n").encode("utf-8")
+    if len(payload)>131072:
+        raise OSError("파일 수를 줄여서 다시 실행하세요.")
+    client.write(payload)
     if client.bytesToWrite() and not client.waitForBytesWritten(2000):
         raise OSError("선택한 파일을 전달하지 못했습니다.")
     client.disconnectFromServer()
     return None
 
 
-def listen(server, window):
+def listen(server, window, *, companion=False):
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QCursor
     from PySide6.QtWidgets import QApplication
@@ -88,6 +93,14 @@ def listen(server, window):
     def display():
         if QApplication.activeModalWidget():
             delay.start(300)
+            return
+        if companion:
+            if pending:
+                task, paths, output = pending.pop(0)
+                window.output_rule = output
+                window.handle_filee(task,paths)
+            if pending:
+                delay.start(0)
             return
         paths = pending.copy()
         pending.clear()
@@ -102,6 +115,20 @@ def listen(server, window):
             window.desktop.restore()
 
     def submit(path):
+        if companion:
+            import json
+            try:
+                task, paths, output = json.loads(path)
+                if (not isinstance(task,str) or not isinstance(paths,list)
+                    or not all(isinstance(p,str) and Path(p).is_absolute() for p in paths)
+                    or not isinstance(output,list) or len(output)!=2
+                    or not all(isinstance(s,str) for s in output)):
+                    return
+            except (TypeError, ValueError, RecursionError):
+                return
+            pending.append((task,paths,output))
+            delay.start(0)
+            return
         if path and path not in pending:
             pending.append(path)
         delay.start(320 if path else 0)
@@ -109,7 +136,7 @@ def listen(server, window):
     def receive(sock):
         if sock.canReadLine():
             data = bytes(sock.readLine()).decode("utf-8", errors="replace").rstrip("\n")
-            if not data or (Path(data).is_absolute() and not data.startswith("\\\\")):
+            if companion or not data or (Path(data).is_absolute() and not data.startswith("\\\\")):
                 submit(data)
             sock.disconnectFromServer()
 

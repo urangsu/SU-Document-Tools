@@ -1,0 +1,15 @@
+<!-- The update progress dialog in a window of its own. Used only while the main window is hidden or minimized (Filee is in
+     the tray); with the main window up, the same panel is shown on a card over it (UpdateProgressCard). -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Filee.App.Views"
+        x:Class="Filee.App.Views.UpdateProgressWindow"
+        Title="Filee"
+        Icon="avares://Filee/Assets/Icons/filee.ico"
+        Width="440"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+  <views:UpdateProgressPanel x:Name="ProgressPanel" />
+</Window>

@@ -1,0 +1,35 @@
+{
+  "version": "2.8.0",
+  "slides": [
+    {
+      "id": "shift",
+      "media": "shift.webp", "poster": 10,
+      "title": "whats_new.latest.shift.title",
+      "text": "whats_new.latest.shift.text"
+    },
+    {
+      "id": "circle",
+      "media": "circle.webp", "poster": 73,
+      "title": "whats_new.latest.circle.title",
+      "text": "whats_new.latest.circle.text"
+    },
+    {
+      "id": "pdf",
+      "media": "pdf.webp", "poster": 36,
+      "title": "whats_new.latest.pdf.title",
+      "text": "whats_new.latest.pdf.text"
+    },
+    {
+      "id": "embroidery",
+      "media": "embroidery.webp",
+      "title": "whats_new.latest.embroidery.title",
+      "text": "whats_new.latest.embroidery.text"
+    },
+    {
+      "id": "formats",
+      "media": "formats.webp",
+      "title": "whats_new.latest.formats.title",
+      "text": "whats_new.latest.formats.text"
+    }
+  ]
+}

@@ -91,9 +91,11 @@ class QtUiTests(unittest.TestCase):
         self.assertTrue(self.wait_until(lambda:out.exists()))
         self.assertFalse(self.w.palette.isVisible())
     def test_motion_transition(self):
-        self.w.motion=True;self.w.navigate("Convert",True);QTest.qWait(260)
+        self.w.motion=True;self.w.navigate("Convert",True)
+        self.assertTrue(self.wait_until(lambda:self.w.pages["Convert"].graphicsEffect().opacity()>=.999))
         self.assertAlmostEqual(self.w.pages["Convert"].graphicsEffect().opacity(),1.0,places=2)
-        card=self.w.findChild(ActionCard,"card_cvwebp");card.animate(1.0);QTest.qWait(240)
+        card=self.w.findChild(ActionCard,"card_cvwebp");card.animate(1.0)
+        self.assertTrue(self.wait_until(lambda:card.hover>=.999))
         self.assertAlmostEqual(card.hover,1.,places=2)
 
     def test_ring_batch_background(self):
@@ -203,6 +205,28 @@ class QtUiTests(unittest.TestCase):
             error.assert_called_once()
             register.assert_called_once()
 
+    def test_companion_reuses_queue_and_reserves_outputs(self):
+        import json
+        from su_document_tools import explorer
+        src = self.d/"한글.txt"
+        src.write_text("합계 1,234",encoding="utf-8")
+        folder = self.d/"SU 결과"
+        payload = json.dumps(["su-txt",[str(src)],["Subfolder",folder.name]])
+        with patch.object(Path,"home",return_value=self.d), patch.object(self.w,"save",side_effect=AssertionError):
+            server = explorer.activation(payload,companion=True)
+            try:
+                submit = explorer.listen(server,self.w,companion=True)
+                submit(payload)
+                self.assertIsNone(explorer.activation(payload,companion=True))
+                self.assertTrue(self.wait_until(lambda: (folder/"한글_extracted (2).txt").exists()))
+                self.assertEqual(len(self.w.outputs),2)
+                self.assertEqual(src.read_text(encoding="utf-8"),"합계 1,234")
+                for path in self.w.outputs.values():
+                    self.assertIn("합계 1,234",path.read_text(encoding="utf-8-sig"))
+            finally:
+                server.close()
+                server.lock.unlock()
+
     def test_local_activation_groups_selection(self):
         from su_document_tools import explorer
         with patch.object(Path,"home",return_value=self.d):
@@ -294,6 +318,61 @@ class QtUiTests(unittest.TestCase):
             self.w.quick_action(self.w.tasks.index("json"),[src])
         self.assertTrue(self.wait_until(dst.exists))
         self.assertEqual(json.loads(dst.read_text(encoding="utf-8"))[0]["text"],"합계금액 3,265,900")
+
+    def test_filee_uses_clicked_file_or_prompts_once(self):
+        old, clicked = self.d/"old.pdf", self.d/"문서.pdf"
+        for src in (old, clicked):
+            src.touch()
+        self.w.select_files([old])
+        with patch.object(self.w,"pick") as picker, patch.object(self.w,"run_page_ocr") as ocr:
+            self.w.handle_filee("su-ocr",[clicked])
+            picker.assert_not_called()
+            self.assertEqual(self.w.sources,[clicked])
+            ocr.assert_called_once()
+            self.w.handle_filee("su-ocr",[])
+            picker.assert_called_once()
+            self.assertFalse(self.w.sources)
+            ocr.assert_called_once()
+        with patch.object(self.w,"pick",side_effect=lambda:self.w.select_files([clicked])) as picker, patch.object(self.w,"register_path") as register:
+            self.w.handle_filee("su-ecm",[])
+            picker.assert_called_once()
+            register.assert_called_once_with(clicked)
+
+    def test_ocr_preview_uses_background_and_no_json_picker(self):
+        from su_document_tools.page_dialog import PageDialog
+        from reportlab.pdfgen.canvas import Canvas
+        src = self.d/"preview.pdf"
+        pdf = Canvas(str(src))
+        pdf.drawString(50,700,"Amount 123456")
+        pdf.save()
+        self.assertTrue(Path(self.w.model).is_file())
+        self.assertNotIn("Invoice",self.w.nav_buttons)
+        dialog = PageDialog(self.w,src)
+        dialog.show()
+        try:
+            self.assertTrue(self.wait_until(dialog.read.isEnabled))
+            dialog.read.click()
+            self.assertTrue(self.wait_until(dialog.read.isEnabled))
+            self.assertIn("123456",dialog.text.toPlainText())
+            self.assertFalse(self.w.queue.jobs)
+            dialog.clear()
+            self.assertFalse(dialog.text.toPlainText())
+        finally:
+            dialog.reject()
+
+    def test_pdf_group_actions_keep_source(self):
+        src, more = self.d/"first.pdf", self.d/"second.pdf"
+        src.touch()
+        more.touch()
+        with patch.object(self.w,"pick") as picker, patch.object(self.w,"run_split") as split:
+            self.w.handle_filee("su-split",[src])
+            split.assert_called_once()
+            picker.assert_not_called()
+            self.assertEqual(self.w.sources,[src])
+        with patch("su_document_tools.qt_ui.QFileDialog.getOpenFileNames",return_value=([str(more)],"")), patch.object(self.w,"run_pdf") as merge:
+            self.w.handle_filee("su-merge",[src])
+            merge.assert_called_once()
+            self.assertEqual(self.w.sources,[src,more])
 
     def test_filee_companion(self):
         self.w.close()
