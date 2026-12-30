@@ -2,14 +2,14 @@ namespace Filee.Core.Platform;
 
 public static class ClickTarget
 {
-    // Explorer may hide extensions. Only accept a single item confirmed by the shell.
+    // Only keep a batch if Explorer confirms the hit belongs to the selected files.
     public static IReadOnlyList<string> Verify(string? label, IReadOnlyList<string> paths, int reported)
     {
-        if (reported != 1 || paths.Count != 1 || string.IsNullOrWhiteSpace(label) || !File.Exists(paths[0]))
+        if (reported != paths.Count || paths.Count == 0 || string.IsNullOrWhiteSpace(label)
+            || paths.Any(path => !File.Exists(path)))
             return [];
-        var name = Path.GetFileName(paths[0]);
-        return name.Equals(label, StringComparison.OrdinalIgnoreCase)
-            || Path.GetFileNameWithoutExtension(name).Equals(label, StringComparison.OrdinalIgnoreCase)
+        return paths.Any(path => Path.GetFileName(path).Equals(label, StringComparison.OrdinalIgnoreCase)
+            || Path.GetFileNameWithoutExtension(path).Equals(label, StringComparison.OrdinalIgnoreCase))
             ? paths : [];
     }
 }

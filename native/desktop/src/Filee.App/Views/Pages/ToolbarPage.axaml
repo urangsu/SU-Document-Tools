@@ -250,6 +250,8 @@
         <!-- 1. Profiles -->
         <StackPanel Spacing="8">
           <TextBlock Classes="label" Text="{DynamicResource toolbar.step_profile}" />
+          <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="파일 대분류" />
           <TextBox Classes="search clearButton" Text="{Binding ProfileSearch}" Watermark="{DynamicResource common.search}">
             <TextBox.InnerLeftContent>
               <PathIcon Width="14" Height="14" Margin="10,0,0,0" Data="{StaticResource Icon.Search}" Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -361,6 +363,26 @@
                   <TextBlock Text="{DynamicResource toolbar.edit_size}" />
                 </StackPanel>
               </Button>
+            </StackPanel>
+          </Border>
+          <Border Classes="card" Padding="10" IsVisible="{Binding !IsAdjustingLook}">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="label" Text="현재 작업 · 순서 변경 및 제거" />
+              <ItemsControl ItemsSource="{Binding DonutItems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="c:DonutItem">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="3" Margin="0,2">
+                      <TextBlock Text="{Binding FullName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding FullName}" />
+                      <Button Grid.Column="1" Classes="ghost" Content="열기 ›" Tag="open" Click="ChangeAction"
+                              IsVisible="{Binding IsGroup}" Padding="5,3" ToolTip.Tip="하위 작업 편집" />
+                      <Button Grid.Column="2" Classes="ghost" Content="↑" Tag="up" Click="ChangeAction" Padding="7,3" ToolTip.Tip="위로" />
+                      <Button Grid.Column="3" Classes="ghost" Content="↓" Tag="down" Click="ChangeAction" Padding="7,3" ToolTip.Tip="아래로" />
+                      <Button Grid.Column="4" Content="−" Tag="remove" Click="ChangeAction" Padding="8,3" ToolTip.Tip="툴바에서 빼기" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </Border>
           <!-- Edit Donut Size: the donut is on screen at its real size meanwhile (ToolbarPage.axaml.cs), so it can be
@@ -628,14 +650,14 @@
           </ListBox>
           <Border x:Name="PaletteBox" MinHeight="180" Padding="6" CornerRadius="{DynamicResource SoftRadius}"
                   BorderThickness="2" BorderBrush="{DynamicResource SubtleBorderBrush}" Background="Transparent">
+            <ScrollViewer MaxHeight="470" HorizontalScrollBarVisibility="Disabled">
             <ItemsControl ItemsSource="{Binding VisiblePalette}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
+
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:PaletteChip">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" Margin="0,2">
+                  <Button Grid.Column="1" Content="+" Padding="9,4" Click="AddAction" IsEnabled="{Binding CanAdd}"
+                          ToolTip.Tip="현재 툴바에 추가" AutomationProperties.Name="{Binding Label}" />
                   <!-- Tip: the formats it takes (PresetFormatTip), a dimmed chip's reason, or none for a group. -->
                   <Border Classes="chip" Classes.dimmed="{Binding IsDimmed}" ToolTip.Tip="{Binding Tip}"
                           ToolTip.ToolTipOpening="OnChipTipOpening" PropertyChanged="OnChipPropertyChanged"
@@ -648,9 +670,11 @@
                                  TextTrimming="CharacterEllipsis" />
                     </DockPanel>
                   </Border>
+                  </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </ScrollViewer>
           </Border>
           <StackPanel Spacing="4" Margin="2,6,0,0">
             <TextBlock Classes="caption" TextWrapping="Wrap" Text="{DynamicResource toolbar.hint_add}" />

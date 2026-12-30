@@ -168,8 +168,8 @@ public sealed class WindowsPlatformServices : IPlatformServices
     public string DescribeLastSelection() => _lastSelection;
 
     // Run UI Automation off the Avalonia thread. Ctrl+right suppresses Explorer's
-    // own click and Ctrl+left can deselect an item, so explicitly select the hit.
-    public static async Task<IReadOnlyList<string>> FilesAtClickAsync(int x, int y)
+    // own click. Keep an existing selection when the hit is already in it.
+    public static async Task<IReadOnlyList<string>> FilesAtClickAsync(int x, int y, bool preserveSelection)
     {
         var root = DesktopOrSelf(RootWindowAt(x, y));
         var windowClass = NativeMethods.ClassNameOf(root);
@@ -177,11 +177,11 @@ public sealed class WindowsPlatformServices : IPlatformServices
             return [];
         try
         {
-            var label = await Task.Run(() => SelectFileItem(x, y, root));
+            var label = await Task.Run(() => SelectFileItem(x, y, root, preserveSelection));
             if (label is null || DesktopOrSelf(RootWindowAt(x, y)) != root)
                 return [];
             var read = IsDesktop(windowClass) ? DesktopSelection() : SelectionOf(root, requireUnique: true);
-            return ClickTarget.Verify(label, read.Paths, read.Reported);
+            return preserveSelection || read.Reported == 1 ? ClickTarget.Verify(label, read.Paths, read.Reported) : [];
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
         {
@@ -189,7 +189,7 @@ public sealed class WindowsPlatformServices : IPlatformServices
         }
     }
 
-    private static string? SelectFileItem(int x, int y, nint root)
+    private static string? SelectFileItem(int x, int y, nint root, bool preserveSelection)
     {
         IUIAutomation automation = new CUIAutomation();
         var walker = automation.ControlViewWalker;
@@ -205,7 +205,8 @@ public sealed class WindowsPlatformServices : IPlatformServices
                 item.GetCurrentPattern(10010) is not IUIAutomationSelectionItemPattern selection)
                 return null;
             var name = item.CurrentName;
-            selection.Select();
+            if (!preserveSelection || selection.CurrentIsSelected == 0)
+                selection.Select();
             return selection.CurrentIsSelected != 0 ? name : null;
         }
         return null;

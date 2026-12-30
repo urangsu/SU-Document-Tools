@@ -54,6 +54,11 @@ public sealed partial class ProfileItemViewModel(ToolbarProfile profile, ILocali
 /// <summary>A preset chip in the "available presets" palette.</summary>
 public enum PaletteTab { All, Image, Document, Media, Edit, Model3DCad, Map, Archive, Font }
 
+public sealed record ProfileCategory(string Name, string[] Ids)
+{
+    public override string ToString() => Name;
+}
+
 public sealed record PaletteTabItem(PaletteTab Id, string Label);
 
 public sealed record PaletteChip(string PresetId, string Label, string? Caption, string? Reason = null,
@@ -140,6 +145,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         SliceLabels = SliceLabelChoices[0];
         _loading = false;
 
+        _category = Categories[0];
         SelectedProfile = Profiles.FirstOrDefault();
 
         // How the open donut flips, as set in Settings → Shortcuts: "Flip the open donut: Tab / mouse wheel".
@@ -250,6 +256,42 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
 
     /// <summary>The profiles the search box above the list lets through.</summary>
     public FilteredList<ProfileItemViewModel> VisibleProfiles { get; }
+    public IReadOnlyList<ProfileCategory> Categories { get; } =
+    [
+        new("전체 파일 형식", []),
+        new("문서", ["pdf", "office", "spreadsheets", "presentations", "hwp", "text", "ebooks"]),
+        new("이미지", ["images", "vector"]),
+        new("압축 · 폴더", ["archives", "folders"]),
+        new("기타 · 사용자 지정", [])
+    ];
+
+    [ObservableProperty] private ProfileCategory? _category;
+
+    partial void OnCategoryChanged(ProfileCategory? value)
+    {
+        ProfileSearch = "";
+        VisibleProfiles.Filter = value is null || value == Categories[0] ? null :
+            item => value == Categories[^1]
+                ? !Categories.Any(c => c.Ids.Contains(item.Profile.Id))
+                : value.Ids.Contains(item.Profile.Id);
+        VisibleProfiles.Refresh();
+        if (SelectedProfile is null || !VisibleProfiles.Contains(SelectedProfile))
+            SelectedProfile = VisibleProfiles.FirstOrDefault();
+        NotifyMoveChanged();
+    }
+
+    public void ChangeAction(string id, string action)
+    {
+        var index = Slices?.IndexOf(id) ?? -1;
+        if (index < 0) return;
+        switch (action)
+        {
+            case "remove": RemoveAt(index); break;
+            case "up": Move(index, index - 1); break;
+            case "down": Move(index, index + 1); break;
+            case "open": OpenGroupAt(index); break;
+        }
+    }
 
     [ObservableProperty] private string _profileSearch = "";
     [ObservableProperty] private string _paletteSearch = "";
@@ -259,6 +301,8 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
     partial void OnProfileSearchChanged(string value)
     {
         VisibleProfiles.Query = value;
+        if (SelectedProfile is null || !VisibleProfiles.Contains(SelectedProfile))
+            SelectedProfile = VisibleProfiles.FirstOrDefault();
         NotifyMoveChanged();
     }
     partial void OnPaletteSearchChanged(string value)
@@ -943,6 +987,8 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         SaveOwnLibrary();
         var item = new ProfileItemViewModel(profile, _loc);
         Profiles.Insert(index, item);
+        Category = Categories[0];
+        ProfileSearch = "";
         SelectedProfile = item;
         NotifyMoveChanged();
     }
@@ -960,7 +1006,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         StopJudging();
         SaveOwnLibrary();
         Profiles.Remove(SelectedProfile!);
-        SelectedProfile = Profiles.FirstOrDefault();
+        SelectedProfile = VisibleProfiles.FirstOrDefault();
         NotifyMoveChanged();
     }
 

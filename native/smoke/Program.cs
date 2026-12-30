@@ -63,6 +63,15 @@ if (Filee.Core.Platform.ClickTarget.Verify("다른 파일", [clicked], 1).Count 
     Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked], 2).Count != 0 ||
     Filee.Core.Platform.ClickTarget.Verify("한글 문서", [], 0).Count != 0)
     throw new Exception("Unconfirmed selection accepted");
+var second = Path.Combine(Path.GetDirectoryName(clicked)!, "추가.pdf");
+File.WriteAllText(second, "");
+if (Filee.Core.Platform.ClickTarget.Verify("추가", [clicked, second], 2).Count != 2 ||
+    Filee.Core.Platform.ClickTarget.Verify("다른 파일", [clicked, second], 2).Count != 0 ||
+    Filee.Core.Platform.ClickTarget.Verify("추가", [clicked, second], 3).Count != 0)
+    throw new Exception("Explorer batch mismatch");
+File.Delete(second);
+if (Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked, second], 2).Count != 0)
+    throw new Exception("Partial batch accepted");
 File.Delete(clicked);
 if (Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked], 1).Count != 0)
     throw new Exception("Missing file accepted");

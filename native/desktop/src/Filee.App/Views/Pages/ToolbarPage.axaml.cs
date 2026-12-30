@@ -798,6 +798,18 @@ public partial class ToolbarPage : UserControl
         e.Handled = true;
     }
 
+    private void AddAction(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PaletteChip { CanAdd: true } chip } && Vm is { } vm)
+            vm.Insert(chip.PresetId, vm.SliceCount);
+    }
+
+    private void ChangeAction(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DonutItem item, Tag: string action })
+            Vm?.ChangeAction(item.Id, action);
+    }
+
     private void OnChipPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Border { DataContext: PaletteChip chip } border || _drag is not null)

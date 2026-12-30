@@ -211,7 +211,8 @@ public partial class App : Application
             try
             {
                 var files = ctrl && OperatingSystem.IsWindows()
-                    ? await Filee.Platform.Windows.WindowsPlatformServices.FilesAtClickAsync(e.X, e.Y)
+                    ? await Filee.Platform.Windows.WindowsPlatformServices.FilesAtClickAsync(e.X, e.Y,
+                        preserveSelection: e.Gesture?.Button == Filee.Core.Settings.TriggerMouseButton.Right)
                     : platform.IsFileManagerAt(e.X, e.Y)
                         ? (OperatingSystem.IsMacOS() ? await Task.Run(platform.GetFileManagerSelection) : platform.GetFileManagerSelection())
                         : (IReadOnlyList<string>)[];
@@ -229,7 +230,7 @@ public partial class App : Application
                 }
                 if (files.Count > 0)
                 {
-                    radial.ShowForFiles(e.X, e.Y, files);
+                    radial.ShowForFiles(e.X, e.Y, files, backFace: OpensBack(e));
                 }
                 else
                 {
