@@ -7,8 +7,11 @@ detector.Configure(store.Settings.Triggers);
 int clicks = 0, drags = 0;
 detector.ClickTriggered += (g,x,y) => { Console.WriteLine($"Click {g.Button}"); clicks++; };
 detector.DragStarted += (g,x,y) => drags++;
+detector.MouseDown(TriggerMouseButton.Right,50,50,ModifierKeys.Ctrl);
+detector.MouseUp(TriggerMouseButton.Right,50,50);
+if(clicks!=0) throw new Exception("Ctrl right must pass through");
 foreach (var btn in new[] {TriggerMouseButton.Right, TriggerMouseButton.Left}) {
-  detector.MouseDown(btn,50,50,ModifierKeys.Ctrl);
+  detector.MouseDown(btn,50,50,btn == TriggerMouseButton.Right ? ModifierKeys.Alt : ModifierKeys.Ctrl);
   detector.MouseUp(btn,50,50);
   detector.MouseDown(btn,50,50,ModifierKeys.None);
   detector.MouseUp(btn,50,50);
@@ -34,7 +37,7 @@ if (!group.IsGroup || !group.SubPresetIds.SequenceEqual(pdfTools) ||
     pdfTools.Any(id => !store.Presets.Any(p=>p.Id==id && !p.IsGroup)))
     throw new Exception("Missing native PDF actions");
 var read = store.Presets.Single(k=>k.Id=="su-read");
-if (!read.IsGroup || read.SubPresetIds.Count!=5 ||
+if (!read.IsGroup || read.SubPresetIds.Count!=6 || !read.SubPresetIds.Contains("su-instant") ||
     read.SubPresetIds.Any(id=>!store.Presets.Any(p=>p.Id==id && p.IsTool)))
     throw new Exception("OCR group");
 store.Settings.SchemaVersion = 158;
@@ -63,16 +66,24 @@ if (Filee.Core.Platform.ClickTarget.Verify("다른 파일", [clicked], 1).Count 
     Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked], 2).Count != 0 ||
     Filee.Core.Platform.ClickTarget.Verify("한글 문서", [], 0).Count != 0)
     throw new Exception("Unconfirmed selection accepted");
-var second = Path.Combine(Path.GetDirectoryName(clicked)!, "추가.pdf");
-File.WriteAllText(second, "");
-if (Filee.Core.Platform.ClickTarget.Verify("추가", [clicked, second], 2).Count != 2 ||
-    Filee.Core.Platform.ClickTarget.Verify("다른 파일", [clicked, second], 2).Count != 0 ||
-    Filee.Core.Platform.ClickTarget.Verify("추가", [clicked, second], 3).Count != 0)
-    throw new Exception("Explorer batch mismatch");
-File.Delete(second);
-if (Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked, second], 2).Count != 0)
-    throw new Exception("Partial batch accepted");
+var other = Path.ChangeExtension(clicked, "txt");
+File.WriteAllText(other, "");
+string[] selected = [other, clicked];
+if (!Filee.Core.Platform.ClickTarget.Verify("한글 문서.pdf", selected, 2, true).SequenceEqual(selected) ||
+    Filee.Core.Platform.ClickTarget.Verify("한글 문서.pdf", selected, 2).Count != 0 ||
+    Filee.Core.Platform.ClickTarget.Verify("다른 파일", selected, 2, true).Count != 0 ||
+    Filee.Core.Platform.ClickTarget.Verify("한글 문서", selected, 3, true).Count != 0)
+    throw new Exception("Explorer group selection mismatch");
+File.Delete(other);
 File.Delete(clicked);
 if (Filee.Core.Platform.ClickTarget.Verify("한글 문서", [clicked], 1).Count != 0)
     throw new Exception("Missing file accepted");
 Console.WriteLine("Clicked file and picker fallback checks passed");
+OfficeDefaults.Apply(loaded, true);
+if (loaded.Profiles.Any(p => p.Id is "video" or "audio" || p.BackPresetIds?.Count > 0))
+    throw new Exception("Office profile policy");
+foreach (var id in loaded.Profiles.SelectMany(p=>p.PresetIds).Concat(new[]{"su-docs","su-images","su-adjust"}.SelectMany(id=>loaded.FindPreset(id)!.SubPresetIds)))
+    if (loaded.FindPreset(id)==null) throw new Exception("Missing office action "+id);
+var output = loaded.Settings.WithDefaultOutput(loaded.FindPreset("to-png")!).Output;
+if(output.FileNamePattern!="{name}_변환" || output.Location!=Filee.Core.Presets.OutputLocation.SameFolder) throw new Exception("Office output rule");
+Console.WriteLine("Office profiles and file naming passed");

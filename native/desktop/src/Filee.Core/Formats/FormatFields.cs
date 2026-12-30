@@ -209,6 +209,11 @@ public static class FormatFields
     /// <remarks>A preset that needs AI isn't shown while the administrator policy turns AI off (#1592).</remarks>
     public static bool IsShown(Preset preset, IReadOnlySet<string> turnedOff)
     {
+        if (preset.Id == "translate" || preset.Id.Contains("video", StringComparison.OrdinalIgnoreCase)
+            || preset.Id.Contains("audio", StringComparison.OrdinalIgnoreCase)
+            || preset.Id is "tool-clip" or "to-gif" or "extract-frames-png"
+            || FormatRegistry.FindById(preset.TargetFormat)?.Category is FormatCategory.Video or FormatCategory.Audio or FormatCategory.Subtitle)
+            return false;
         if (preset.UsesAi && Platform.AiPolicy.DisablesAi)
             return false;
         if (!IsShown(preset.TargetFormat, turnedOff))

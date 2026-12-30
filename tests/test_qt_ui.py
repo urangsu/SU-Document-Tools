@@ -117,7 +117,7 @@ class QtUiTests(unittest.TestCase):
         self.assertTrue(self.wait_until(lambda:len(self.w.outputs)==2 and all(
             job.state=="complete" for job in self.w.queue.jobs.values())))
         for f in files:
-            self.assertIn(f.stem, (self.d/(f.stem+"_extracted.txt")).read_text(encoding="utf-8-sig"))
+            self.assertIn(f.stem, (self.d/(f.stem+"_OCR.txt")).read_text(encoding="utf-8-sig"))
         self.w.desktop.restore()
         self.w.replace_files([])
         self.assertFalse(self.w.sources)
@@ -132,16 +132,39 @@ class QtUiTests(unittest.TestCase):
         with patch("su_document_tools.qt_ui.ocr_engine"), patch(
                 "su_document_tools.qt_ui.read_scan", return_value=[
                     Span(1,"금액",1,2,3,4,.5,"ocr","원본")]):
+            self.w.navigate("Invoice",False)
             self.w.clipboard_ocr()
             self.assertTrue(self.wait_until(lambda:self.w.current_review is not None))
             self.assertEqual(self.w.source_table.item(0,4).text(), "원본")
         self.app.clipboard().clear()
 
-    def test_default_ctrl_right_click(self):
+    def test_instant_ocr(self):
+        from PySide6.QtGui import QImage
+        from su_document_tools.extract import Span
+        image=QImage(320,180,QImage.Format_RGB32)
+        image.fill(Qt.white)
+        self.app.clipboard().setImage(image)
+        self.w.model="test"
+        with patch("su_document_tools.extract.ocr_engine"), patch("su_document_tools.extract.read_scan",
+                return_value=[Span(1,"한글 ABC 123",1,2,3,4,.99,"ocr")]):
+            self.w.handle_filee("su-paste",[])
+            panel=self.w.instant
+            self.assertTrue(self.wait_until(lambda:panel.copy.isEnabled()))
+            self.assertEqual(self.w.selected_page,"OCR")
+            self.assertFalse(panel.preview.original.isNull())
+            panel.copy_text()
+            self.assertEqual(self.app.clipboard().text(),"한글 ABC 123")
+            old=panel.generation
+            panel.clear()
+            panel.show_result(old,"stale","old")
+            self.assertEqual(panel.editor.toPlainText(),"")
+        self.app.clipboard().clear()
+
+    def test_default_alt_right_click(self):
         from unittest.mock import MagicMock
         from su_document_tools.right_click import RightClick, DOWN, UP
         ctrl = self.w.desktop
-        self.assertEqual(ctrl.combo.currentText(),"Ctrl + 우클릭")
+        self.assertEqual(ctrl.combo.currentText(),"Alt + 우클릭")
         ctrl.api = MagicMock()
         ctrl.api.GetForegroundWindow.return_value = 123
         hook = RightClick(ctrl)
@@ -149,6 +172,9 @@ class QtUiTests(unittest.TestCase):
         self.assertFalse(hook.consume(DOWN))
         self.assertFalse(hook.consume(UP))
         ctrl.api.GetAsyncKeyState.side_effect = lambda key: 0x8000 if key == 0x11 else 0
+        self.assertFalse(hook.consume(DOWN))
+        self.assertFalse(hook.consume(UP))
+        ctrl.api.GetAsyncKeyState.side_effect = lambda key: 0x8000 if key == 0x12 else 0
         with patch.object(ctrl, "open_at") as show:
             self.assertTrue(hook.consume(DOWN))
             self.assertTrue(hook.consume(UP))
@@ -218,7 +244,7 @@ class QtUiTests(unittest.TestCase):
                 submit = explorer.listen(server,self.w,companion=True)
                 submit(payload)
                 self.assertIsNone(explorer.activation(payload,companion=True))
-                self.assertTrue(self.wait_until(lambda: (folder/"한글_extracted (2).txt").exists()))
+                self.assertTrue(self.wait_until(lambda: (folder/"한글_OCR (2).txt").exists()))
                 self.assertEqual(len(self.w.outputs),2)
                 self.assertEqual(src.read_text(encoding="utf-8"),"합계 1,234")
                 for path in self.w.outputs.values():
@@ -377,6 +403,12 @@ class QtUiTests(unittest.TestCase):
     def test_filee_companion(self):
         self.w.close()
         self.w = Window(companion=True)
+        edit=self.w.nav_buttons["Toolbar"]
+        self.assertFalse(edit.isHidden())
+        self.assertEqual(edit.text(),"도넛 편집")
+        with patch("subprocess.Popen") as start:
+            edit.click()
+            self.assertEqual(start.call_args.args[0][1],"--edit-toolbar")
         src = self.d/"한글 문서.txt"
         src.write_text("합계금액 1,265,900",encoding="utf-8")
         out = self.d/"인식 결과.txt"

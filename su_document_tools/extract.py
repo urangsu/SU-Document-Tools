@@ -131,11 +131,20 @@ def _load_engine(signature, paths, profile):
 
 def ocr_image(im, engine, page=1, scale=1.0):
     import numpy as np
+    # Give the detector context on wide single-line captures without scaling text.
+    height = im.height
+    top = 0
+    if im.width >= 600 and im.width >= 4 * height and height < 300:
+        top = (300 - height) // 2
+        im = ImageOps.expand(im.convert("RGB"), (0, top, 0, 300 - height - top), fill="white")
     raw=engine(np.asarray(im.convert("RGB"))[:,:,::-1].copy())
     out=[]
     if raw.boxes is None: return out
     for box,txt,score in zip(raw.boxes,raw.txts,raw.scores):
-        xs=[float(x)/scale for x,y in box];ys=[float(y)/scale for x,y in box]
+        xs=[float(x)/scale for x,y in box]
+        ys=[min(height, max(0, float(y) - top))/scale for x,y in box]
+        if max(ys) <= min(ys):
+            continue
         out.append(Span(page,str(txt),min(xs),min(ys),max(xs),max(ys),float(score),"ocr"))
     return out
 
@@ -186,6 +195,87 @@ def read_scan(image, engine, page=1, scale=1.0):
                 s.first_text = s.text
                 s.text = check.txts[0]
     return spans
+
+def _screen_path(image, span, engine):
+    """Read drive paths in pieces only where separate diagonal strokes are visible."""
+    import cv2
+    import numpy as np
+    from difflib import SequenceMatcher
+    x, y, r, b = map(round, (span.x0, span.y0, span.x1, span.y1))
+    line = image.crop((max(0,x-2),max(0,y-2),min(image.width,r+2),min(image.height,b+2)))
+    gray = np.asarray(line.convert("L"))
+    if np.median(gray) < 128:
+        line = ImageOps.invert(line)
+        gray = 255-gray
+    best = []
+    for threshold in (150,180,205):
+        _, labels, stats, _ = cv2.connectedComponentsWithStats((gray<threshold).astype('uint8'))
+        cuts = []
+        for i,(left,top,w,h,area) in enumerate(stats[1:],1):
+            if h < max(7,line.height*.34) or not .23*h < w < .72*h:
+                continue
+            ys,xs = np.where(labels[top:top+h,left:left+w]==i)
+            slope = np.polyfit(ys,xs,1)[0]
+            if .24 < abs(slope) < .66 and np.std(xs-ys*slope) < max(.85,h*.06):
+                cuts.append((int(left),int(left+w),"\\" if slope>0 else "/",int(top),int(top+h)))
+        if len(cuts)>len(best):
+            best = sorted(cuts)
+    if not 2 <= len(best) <= 20 or best[0][0]>line.height*1.8:
+        return
+    mid = round(statistics.median((a+b)/2 for _,_,_,a,b in best))
+    height = statistics.median(b-a for _,_,_,a,b in best)
+    if any(abs((a+b)/2-mid)>height*.2 for _,_,_,a,b in best):
+        return
+    crops=[]
+    for left,right in zip([0]+[k[1] for k in best],[k[0] for k in best]+[line.width]):
+        if right-left < 2:
+            return
+        for margin in (2,4):
+            half=round(height/2)+margin
+            segment=line.crop((left+int(left>0),max(0,mid-half),right-int(right<line.width),min(line.height,mid+half)))
+            if segment.width<2:
+                return
+            crops.append(np.asarray(ImageOps.expand(segment,(2,0),fill="white"))[:,:,::-1].copy())
+    result=engine.recognize_txt(crops)
+    if not result.txts or len(result.txts)!=len(crops):
+        return
+    parts=[span.text[:2]]
+    for i in range(2,len(crops),2):
+        j=max((i,i+1),key=lambda k:result.scores[k])
+        word=result.txts[j].strip()
+        if not word or result.scores[j]<.76 or re.search(r'[\\/|<>?*"]',word):
+            return
+        parts.append(word)
+    text=parts[0]+''.join(cut[2]+word for cut,word in zip(best,parts[1:]))
+    if text!=span.text and SequenceMatcher(None,text.lower(),span.text.lower()).ratio()>=.8:
+        span.first_text=span.text
+        span.text=text
+
+
+def read_screen(image, engine):
+    image=rgb(image)
+    spans=read_scan(image,engine)
+    # A small, solid-colour UI icon beside a label can be mistaken for one letter.
+    def is_icon(span):
+        if len(span.text.strip())!=1 or not (.65 <= (span.x1-span.x0)/max(1,span.y1-span.y0) <= 1.55):
+            return False
+        if not (8 <= span.y1-span.y0 <= 48 and span.text in ("J","√","0","✓","✔")):
+            return False
+        import numpy as np
+        a=np.asarray(image.crop(tuple(map(round,(span.x0,span.y0,span.x1,span.y1)))))
+        return bool((np.ptp(a,axis=2)>110).mean()>.46)
+    spans=[s for s in spans if not is_icon(s)]
+    remaining=6
+    for span in spans:
+        if remaining and re.match(r'^[A-Za-z]:.{5,}',span.text) and 8<=span.y1-span.y0<=96 and span.x1-span.x0<=2400:
+            remaining-=1
+            try:
+                _screen_path(image,span,engine)
+            except Exception:
+                # Keep the original when optional line recognition isn't available.
+                continue
+    return spans
+
 
 def scan_region(image, engine, region, page=1, scale=1.0):
     if region is None:

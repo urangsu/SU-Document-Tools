@@ -555,6 +555,42 @@ public partial class ToolbarPage : UserControl
         _slide.Start();
     }
 
+    private void OnSuRemove(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || SuActions.SelectedIndex < 0) return;
+        int index = SuActions.SelectedIndex;
+        vm.RemoveAt(index);
+        SuActions.SelectedIndex = Math.Min(index, vm.SliceCount - 1);
+    }
+
+    private void OnSuMove(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || SuActions.SelectedIndex < 0) return;
+        int from = SuActions.SelectedIndex, to = from + ((sender as Button)?.Tag?.ToString() == "1" ? 1 : -1);
+        if (to < 0 || to >= vm.SliceCount) return;
+        vm.Move(from, to);
+        SuActions.SelectedIndex = to;
+    }
+
+    private void OnSuGroup(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (SuActions.SelectedIndex >= 0) Vm?.OpenGroupAt(SuActions.SelectedIndex);
+    }
+
+    private void OnSuAdd(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || sender is not Button b) return;
+        var menu = new ContextMenu();
+        foreach (var chip in vm.VisiblePalette.Where(c => c.CanAdd))
+        {
+            var item = new MenuItem { Header = chip.Label };
+            item.Click += (_, _) => vm.Insert(chip.PresetId, vm.SliceCount);
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "추가할 작업이 없습니다", IsEnabled = false });
+        menu.Open(b);
+    }
+
     private ToolbarPageViewModel? Vm => DataContext as ToolbarPageViewModel;
 
     // Shift is watched on the whole window: the pointer can be on a chip while the keyboard focus is elsewhere.
@@ -796,18 +832,6 @@ public partial class ToolbarPage : UserControl
         PaletteTabs.SelectedIndex = PaletteTabs.IndexFromContainer(to);
         to.Focus(NavigationMethod.Directional);
         e.Handled = true;
-    }
-
-    private void AddAction(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: PaletteChip { CanAdd: true } chip } && Vm is { } vm)
-            vm.Insert(chip.PresetId, vm.SliceCount);
-    }
-
-    private void ChangeAction(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: DonutItem item, Tag: string action })
-            Vm?.ChangeAction(item.Id, action);
     }
 
     private void OnChipPressed(object? sender, PointerPressedEventArgs e)

@@ -234,6 +234,8 @@ internal static class SoftPalette
         // Noto Sans comes first: the first face also draws the trimming ellipsis, which Noto Sans Arabic lacks.
         var embedded = $"{Latin}, {Arabic}, {Devanagari}, {Bengali}, {Thai}, {traditional}{string.Join(", ", cjk.Select(f => f.Embedded))}, Segoe UI, Nirmala UI, Leelawadee UI, "
             + $"{string.Join(", ", cjk.Select(f => f.System))}, Kohinoor Devanagari, Geeza Pro, Thonburi, sans-serif";
+        if (OperatingSystem.IsWindows() && language.StartsWith("ko", StringComparison.OrdinalIgnoreCase))
+            return $"{SystemKey}#Malgun Gothic, " + embedded;
         if (!systemFont)
             return embedded;
 

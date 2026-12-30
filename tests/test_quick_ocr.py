@@ -6,6 +6,47 @@ from su_document_tools.extract import read_scan, Span
 
 
 class ScanTests(unittest.TestCase):
+    def test_screen_separators(self):
+        from PIL import ImageDraw
+        from su_document_tools.extract import read_screen
+        try:
+            import cv2
+        except ImportError:
+            self.skipTest("optional OCR dependencies")
+        image=Image.new("RGB",(105,22),"white")
+        draw=ImageDraw.Draw(image)
+        for sep in ("/",chr(92)):
+            image.paste("white",(0,0,105,22))
+            for x in (16,55):
+                draw.line((x,5,x+4,16) if sep!= "/" else (x+4,5,x,16),fill="black")
+            original="D:IFilesIReport"
+            s=Span(1,original,0,0,105,22,.98,"ocr")
+            engine=SimpleNamespace(recognize_txt=lambda crops: SimpleNamespace(
+                txts=["D:","D:","Files","Files","Report","Report"],scores=[.99]*6))
+            with patch("su_document_tools.extract.read_scan",return_value=[s]):
+                out=read_screen(image,engine)
+            self.assertEqual(out[0].text,sep.join(["D:","Files","Report"]))
+            self.assertEqual(out[0].first_text,original)
+
+    def test_screen_does_not_guess_missing_slashes(self):
+        from su_document_tools.extract import read_screen
+        s=Span(1,"D:Files_Report",0,0,105,22,.98,"ocr")
+        with patch("su_document_tools.extract.read_scan",return_value=[s]):
+            self.assertEqual(read_screen(Image.new("RGB",(105,22),"white"),None)[0].text,"D:Files_Report")
+
+    def test_wide_capture_preserves_coordinates(self):
+        try:
+            import numpy
+        except ImportError:
+            self.skipTest("optional OCR dependencies")
+        from su_document_tools.extract import ocr_image
+        def engine(image):
+            self.assertEqual(image.shape, (300, 850, 3))
+            return SimpleNamespace(boxes=[[(20, 102), (160, 142)], [(8, 2), (20, 9)]],
+                                   txts=["한글", "noise"], scores=[.98, .7])
+        spans = ocr_image(Image.new("RGB", (850, 135)), engine, 2, 2)
+        self.assertEqual(spans, [Span(2, "한글", 10, 10, 80, 30, .98, "ocr")])
+
     def test_retry_keeps_geometry_and_first_text(self):
         try:
             import numpy

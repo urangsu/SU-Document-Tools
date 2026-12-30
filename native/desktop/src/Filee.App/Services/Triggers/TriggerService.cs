@@ -158,7 +158,7 @@ public sealed class TriggerService : IDisposable
             _log.LogInformation("Trace: gestures set again ({Count})", settings.Triggers.Count(g => g.Enabled));
         _detector.Configure(settings.Triggers.Where(g => _platform.SupportsSelectionShortcut || g.Kind is TriggerKind.Drag or TriggerKind.Click).ToList());
         _suRight = settings.Paused ? null : settings.Triggers.FirstOrDefault(g =>
-            g.Enabled && g.Kind == TriggerKind.Click && g.Button == TriggerMouseButton.Right && g.Modifiers == ModifierKeys.Ctrl);
+            g.Enabled && g.Kind == TriggerKind.Click && g.Button == TriggerMouseButton.Right && g.Modifiers is ModifierKeys.Alt or ModifierKeys.Ctrl);
         _detector.Paused = settings.Paused;
         _flipKey = settings.Donut.EffectiveFlipKey(settings.Triggers);
         _flipWheel = settings.Donut.FlipWithWheel;
@@ -211,7 +211,7 @@ public sealed class TriggerService : IDisposable
             if (OperatingSystem.IsWindows())
             {
                 _hook.HoldBack = HoldsBack;
-                _hook.HoldRight = (mask, x, y) => _suRight is { } g && Map(mask) == ModifierKeys.Ctrl && InScope(g, x, y);
+                _hook.HoldRight = (mask, x, y) => _suRight is { } g && Map(mask) == g.Modifiers && InScope(g, x, y);
             }
             _hook.HookEnabled += (_, _) => { _log.LogInformation("Global input hook started"); NotifyStatus(); };
             _hook.HookDisabled += (_, _) => { _log.LogInformation("Global input hook stopped"); NotifyStatus(); };

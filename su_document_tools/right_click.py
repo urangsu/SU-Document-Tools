@@ -1,4 +1,4 @@
-"""Windows Ctrl+right click. Only consume this chord, never a plain right click."""
+"""Windows Alt+right click. Only consume this chord, never a plain right click."""
 import ctypes
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QCursor
@@ -45,8 +45,8 @@ class RightClick:
     def consume(self, message):
         if message == DOWN:
             self.pressed = None
-            if (not self.api.GetAsyncKeyState(0x11) & 0x8000
-                    or any(self.api.GetAsyncKeyState(key) & 0x8000 for key in (0x10,0x12,0x5B,0x5C))
+            if (not self.api.GetAsyncKeyState(0x12) & 0x8000
+                    or any(self.api.GetAsyncKeyState(key) & 0x8000 for key in (0x10,0x11,0x5B,0x5C))
                     or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
                 return False
             self.pressed = (QCursor.pos(), self.api.GetForegroundWindow())

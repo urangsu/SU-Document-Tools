@@ -168,7 +168,7 @@ public sealed class WindowsPlatformServices : IPlatformServices
     public string DescribeLastSelection() => _lastSelection;
 
     // Run UI Automation off the Avalonia thread. Ctrl+right suppresses Explorer's
-    // own click. Keep an existing selection when the hit is already in it.
+    // own click and Ctrl+left can deselect an item, so explicitly select the hit.
     public static async Task<IReadOnlyList<string>> FilesAtClickAsync(int x, int y, bool preserveSelection)
     {
         var root = DesktopOrSelf(RootWindowAt(x, y));
@@ -177,11 +177,19 @@ public sealed class WindowsPlatformServices : IPlatformServices
             return [];
         try
         {
-            var label = await Task.Run(() => SelectFileItem(x, y, root, preserveSelection));
+            var (label, kept) = await Task.Run(() => SelectFileItem(x, y, root, preserveSelection));
             if (label is null || DesktopOrSelf(RootWindowAt(x, y)) != root)
                 return [];
-            var read = IsDesktop(windowClass) ? DesktopSelection() : SelectionOf(root, requireUnique: true);
-            return preserveSelection || read.Reported == 1 ? ClickTarget.Verify(label, read.Paths, read.Reported) : [];
+            // UI Automation can see the new selection one message before the Shell reports it.
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                if (attempt != 0) await Task.Delay(35);
+                if (DesktopOrSelf(RootWindowAt(x, y)) != root) return [];
+                var read = IsDesktop(windowClass) ? DesktopSelection() : SelectionOf(root, requireUnique: true);
+                var verified = ClickTarget.Verify(label, read.Paths, read.Reported, kept);
+                if (verified.Count > 0) return verified;
+            }
+            return [];
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
         {
@@ -189,7 +197,7 @@ public sealed class WindowsPlatformServices : IPlatformServices
         }
     }
 
-    private static string? SelectFileItem(int x, int y, nint root, bool preserveSelection)
+    private static (string? Label, bool Kept) SelectFileItem(int x, int y, nint root, bool preserveSelection)
     {
         IUIAutomation automation = new CUIAutomation();
         var walker = automation.ControlViewWalker;
@@ -199,17 +207,18 @@ public sealed class WindowsPlatformServices : IPlatformServices
         {
             if (node.CurrentControlType is 50007 or 50029) // ListItem or DataItem
                 item = node;
-            if (node.CurrentClassName is not ("UIItemsView" or "SysListView32"))
+            if (node.CurrentClassName is not ("UIItemsView" or "SysListView32") && node.CurrentControlType is not (50008 or 50028))
                 continue;
             if (item is null || DesktopOrSelf(RootWindowAt(x, y)) != root ||
                 item.GetCurrentPattern(10010) is not IUIAutomationSelectionItemPattern selection)
-                return null;
+                return default;
             var name = item.CurrentName;
-            if (!preserveSelection || selection.CurrentIsSelected == 0)
-                selection.Select();
-            return selection.CurrentIsSelected != 0 ? name : null;
+            if (preserveSelection && selection.CurrentIsSelected != 0)
+                return (name, true);
+            selection.Select();
+            return (selection.CurrentIsSelected != 0 ? name : null, false);
         }
-        return null;
+        return default;
     }
 
     /// <summary>What a selection read found, for the log (#2432): the files, how many items Explorer reported, and where.</summary>

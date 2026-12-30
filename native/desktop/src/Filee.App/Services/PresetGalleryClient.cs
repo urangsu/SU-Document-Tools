@@ -119,6 +119,7 @@ public sealed class PresetGalleryClient : IDisposable
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(RequestTimeout);
+        if (OperatingSystem.IsWindows()) throw new InvalidOperationException("사내 배포본에서 온라인 갤러리를 사용할 수 없습니다.");
         using var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         response.EnsureSuccessStatusCode();
         // A redirect (the download link's) must stay on HTTPS.

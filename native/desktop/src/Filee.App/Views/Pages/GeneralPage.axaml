@@ -142,7 +142,7 @@
     </Border>
 
     <!-- Pictures, links and downloads dragged out of a web browser (AppSettings.BrowserDrops). -->
-    <Border Classes="card">
+    <Border Classes="card" IsVisible="False">
       <StackPanel Spacing="10">
         <TextBlock Classes="h2" Text="{DynamicResource general.browser_drops}" />
         <TextBlock Classes="caption" TextWrapping="Wrap" Text="{DynamicResource general.browser_drops_hint}" />

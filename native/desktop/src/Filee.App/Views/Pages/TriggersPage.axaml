@@ -262,7 +262,7 @@
     </ItemsControl>
 
     <!-- Flipping the open donut to its other face: a key (recorded) and the mouse wheel -->
-    <Border x:Name="FlipCard" Classes="card" Padding="14">
+    <Border x:Name="FlipCard" IsVisible="False" Classes="card" Padding="14">
       <StackPanel Spacing="10" DataContext="{Binding Flip}" x:DataType="vm:FlipOptionsViewModel">
         <StackPanel Orientation="Horizontal" Spacing="2">
           <TextBlock Classes="label" Margin="0" VerticalAlignment="Center" Text="{DynamicResource triggers.flip_title}" />

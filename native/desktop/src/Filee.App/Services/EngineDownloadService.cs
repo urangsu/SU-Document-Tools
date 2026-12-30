@@ -353,7 +353,7 @@ public sealed class EngineDownloadService
         SavePackageFiles = _installer.SaveFilesAsync;
         ReadVersion = readVersion ?? CopyVersions.Installed;
         CopyRuns = copyRuns ?? CopyVersions.Runs;
-        Packages = EngineDownloads.Packages.Select(p => new EnginePackageState(p, loc)).ToList();
+        Packages = EngineDownloads.Packages.Where(p => p.Id is "pandoc" or "upscayl-bin").Select(p => new EnginePackageState(p, loc)).ToList();
         if (loc is LocalizationService localization)
             localization.LanguageChanged += (_, _) => Packages.ToList().ForEach(p => p.Relocalize());
         RefreshStatus();

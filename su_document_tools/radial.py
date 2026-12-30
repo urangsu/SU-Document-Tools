@@ -8,8 +8,8 @@ from PySide6.QtWidgets import QApplication, QWidget, QSystemTrayIcon, QMenu, QSt
 
 from .toolbar import LABELS
 
-CHOICES = ("CtrlRight", "Ctrl", "Ctrl+Shift", "Alt", "Shift", "끄기")
-MODS = (Qt.ControlModifier, Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier,
+CHOICES = ("AltRight", "Ctrl", "Ctrl+Shift", "Alt", "Shift", "끄기")
+MODS = (Qt.AltModifier, Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier,
         Qt.AltModifier, Qt.ShiftModifier)
 
 
@@ -179,8 +179,8 @@ class Desktop:
         self.ring = Ring(host, icon)
         self.settings = QSettings("SU", "DocumentTools")
         self.combo = combo
-        combo.addItems(["Ctrl + 우클릭"] + [m+" + 왼쪽 클릭" for m in CHOICES[1:-1]] + ["마우스 단축키 끄기"])
-        saved = self.settings.value("click", "CtrlRight")
+        combo.addItems(["Alt + 우클릭"] + [m+" + 왼쪽 클릭" for m in CHOICES[1:-1]] + ["마우스 단축키 끄기"])
+        saved = self.settings.value("click", "AltRight")
         combo.setCurrentIndex(CHOICES.index(saved) if saved in CHOICES else 0)
         combo.currentIndexChanged.connect(self.change)
         self.pending = None
@@ -227,7 +227,7 @@ class Desktop:
             if not self.right_click.install():
                 self.combo.setCurrentIndex(len(MODS))
                 QTimer.singleShot(0, lambda:self.host.show_error(
-                    "Windows에서 Ctrl + 우클릭을 등록하지 못했습니다. 원형 툴바에서 다른 조합을 선택하세요."))
+                    "Windows에서 Alt + 우클릭을 등록하지 못했습니다. 원형 툴바에서 다른 조합을 선택하세요."))
         elif index < len(MODS):
             self.timer.start(16)
 

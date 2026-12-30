@@ -456,6 +456,8 @@ public sealed class EngineInstaller
     /// </summary>
     private async Task FetchAsync(EngineComponent component, string? localFile, string file, Action<long> reportBytes, CancellationToken cancellationToken)
     {
+        if (localFile is null && OperatingSystem.IsWindows())
+            throw new InvalidOperationException("사내 배포본에서 외부 엔진과 모델을 내려받을 수 없습니다.");
         if (localFile is not null)
         {
             await FetchAsync(component, null, localFile, file, reportBytes, cancellationToken);

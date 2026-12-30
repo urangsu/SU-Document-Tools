@@ -511,13 +511,15 @@ public sealed class WindowService(ILocalizer loc, IServiceProvider services, Mem
 
     public void OpenSu(string task, IReadOnlyList<string> files)
     {
-        if (task is not ("su-home" or "su-ocr" or "su-txt" or "su-excel" or "su-ecm" or "su-search" or "su-invoice" or "su-merge" or "su-render" or "su-split" or "su-edit"))
+        if (task is not ("su-instant" or "su-paste" or "su-workspace" or "su-home" or "su-files" or "su-ocr" or "su-txt" or "su-excel" or "su-ecm" or "su-search" or "su-invoice" or "su-merge" or "su-render" or "su-split" or "su-edit"))
             return;
         if ((task is "su-ocr" or "su-ecm" or "su-invoice" or "su-render" or "su-split" or "su-edit") && files.Count > 1)
         {
             _ = MessageAsync(null, "이 작업은 파일 한 개를 선택하세요.");
             return;
         }
+        if (task == "su-instant" && Main is { IsVisible: true } main)
+            main.WindowState = Avalonia.Controls.WindowState.Minimized;
         var root = AppContext.BaseDirectory;
         var python = Path.Combine(root, "runtime", "pythonw.exe");
         if (!File.Exists(python) && File.Exists(Path.Combine(root, "su.development")))
@@ -559,7 +561,7 @@ public sealed class WindowService(ILocalizer loc, IServiceProvider services, Mem
     /// </summary>
     public void ShowTool(IReadOnlyList<string> files, Preset preset, PixelPoint? near = null)
     {
-        if (preset.Id is "su-ocr" or "su-txt" or "su-excel" or "su-ecm" or "su-search" or "su-invoice" or "su-merge" or "su-render" or "su-split" or "su-edit")
+        if (preset.Id is "su-files" or "su-ocr" or "su-txt" or "su-excel" or "su-ecm" or "su-search" or "su-invoice" or "su-merge" or "su-render" or "su-split" or "su-edit")
             OpenSu(preset.Id, files);
         else if (preset.IsClipTool)
             ShowClipWindow(files, preset, near);

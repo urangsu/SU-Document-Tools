@@ -32,11 +32,11 @@ public sealed partial class ProfileItemViewModel(ToolbarProfile profile, ILocali
     [ObservableProperty] private string _name = loc.DisplayName(profile);
 
     /// <summary>Slices on the front, and on the back when it has any (#425): "8" or "8 · 3".</summary>
-    public string Count => Profile.BackPresetIds is { Count: > 0 } back ? $"{Profile.PresetIds.Count} · {back.Count}" : $"{Profile.PresetIds.Count}";
+    public string Count => Profile.PresetIds.Count.ToString();
 
     /// <summary>What the two numbers are: "Front 8 · Back 3".</summary>
     public string CountTip =>
-        $"{_loc["toolbar.face_front"]} {Profile.PresetIds.Count} · {_loc["toolbar.face_back"]} {Profile.BackPresetIds?.Count ?? 0}";
+        $"작업 {Profile.PresetIds.Count}개";
 
     /// <summary>A donut for mixed selections (marked in the list).</summary>
     public bool IsMixed => Profile.IsFallback;
@@ -53,11 +53,6 @@ public sealed partial class ProfileItemViewModel(ToolbarProfile profile, ILocali
 
 /// <summary>A preset chip in the "available presets" palette.</summary>
 public enum PaletteTab { All, Image, Document, Media, Edit, Model3DCad, Map, Archive, Font }
-
-public sealed record ProfileCategory(string Name, string[] Ids)
-{
-    public override string ToString() => Name;
-}
 
 public sealed record PaletteTabItem(PaletteTab Id, string Label);
 
@@ -145,7 +140,6 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         SliceLabels = SliceLabelChoices[0];
         _loading = false;
 
-        _category = Categories[0];
         SelectedProfile = Profiles.FirstOrDefault();
 
         // How the open donut flips, as set in Settings → Shortcuts: "Flip the open donut: Tab / mouse wheel".
@@ -256,42 +250,6 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
 
     /// <summary>The profiles the search box above the list lets through.</summary>
     public FilteredList<ProfileItemViewModel> VisibleProfiles { get; }
-    public IReadOnlyList<ProfileCategory> Categories { get; } =
-    [
-        new("전체 파일 형식", []),
-        new("문서", ["pdf", "office", "spreadsheets", "presentations", "hwp", "text", "ebooks"]),
-        new("이미지", ["images", "vector"]),
-        new("압축 · 폴더", ["archives", "folders"]),
-        new("기타 · 사용자 지정", [])
-    ];
-
-    [ObservableProperty] private ProfileCategory? _category;
-
-    partial void OnCategoryChanged(ProfileCategory? value)
-    {
-        ProfileSearch = "";
-        VisibleProfiles.Filter = value is null || value == Categories[0] ? null :
-            item => value == Categories[^1]
-                ? !Categories.Any(c => c.Ids.Contains(item.Profile.Id))
-                : value.Ids.Contains(item.Profile.Id);
-        VisibleProfiles.Refresh();
-        if (SelectedProfile is null || !VisibleProfiles.Contains(SelectedProfile))
-            SelectedProfile = VisibleProfiles.FirstOrDefault();
-        NotifyMoveChanged();
-    }
-
-    public void ChangeAction(string id, string action)
-    {
-        var index = Slices?.IndexOf(id) ?? -1;
-        if (index < 0) return;
-        switch (action)
-        {
-            case "remove": RemoveAt(index); break;
-            case "up": Move(index, index - 1); break;
-            case "down": Move(index, index + 1); break;
-            case "open": OpenGroupAt(index); break;
-        }
-    }
 
     [ObservableProperty] private string _profileSearch = "";
     [ObservableProperty] private string _paletteSearch = "";
@@ -301,8 +259,6 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
     partial void OnProfileSearchChanged(string value)
     {
         VisibleProfiles.Query = value;
-        if (SelectedProfile is null || !VisibleProfiles.Contains(SelectedProfile))
-            SelectedProfile = VisibleProfiles.FirstOrDefault();
         NotifyMoveChanged();
     }
     partial void OnPaletteSearchChanged(string value)
@@ -445,7 +401,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
     {
         var off = RadialViewModel.TurnedOffBesides(_store.Settings.TurnedOffFields, RadialViewModel.PreviewFormats(profile));
         var fans = _store.Presets.Where(p => FormatFields.IsShown(p, off)).Select(p => p.Id).ToHashSet();
-        return Groups(profile.PresetIds, false).Concat(Groups(profile.BackPresetIds ?? [], true)).ToList();
+        return Groups(profile.PresetIds, false).ToList();
 
         IEnumerable<RingGroupChoice> Groups(IEnumerable<string> ids, bool back) => ids
             .Select(_store.FindPreset)
@@ -953,7 +909,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
     internal void AddFolderCopy(Preset preset)
     {
         _store.Presets.Add(preset);
-        EditingBack = true; // a back face only: a group open on the front face closes with it
+        EditingBack = false;
         // Through Insert, whose rules hold: not into an open group that is also on a front face. Not added, it waits in
         // the palette, picked.
         if (Slices is { } slices && slices.Count < Capacity && Insert(preset.Id, slices.Count))
@@ -987,8 +943,6 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         SaveOwnLibrary();
         var item = new ProfileItemViewModel(profile, _loc);
         Profiles.Insert(index, item);
-        Category = Categories[0];
-        ProfileSearch = "";
         SelectedProfile = item;
         NotifyMoveChanged();
     }
@@ -1006,7 +960,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
         StopJudging();
         SaveOwnLibrary();
         Profiles.Remove(SelectedProfile!);
-        SelectedProfile = VisibleProfiles.FirstOrDefault();
+        SelectedProfile = Profiles.FirstOrDefault();
         NotifyMoveChanged();
     }
 
@@ -1261,7 +1215,7 @@ public sealed partial class ToolbarPageViewModel : ObservableObject, IDisposable
     /// </summary>
     private HashSet<string> Placed(ToolbarProfile? profile) => profile is null ? []
         : OpenGroup is { } editing ? editing.SubPresetIds.Concat(_store.Presets.Where(p => p.IsGroup).Select(p => p.Id)).ToHashSet()
-        : profile.PresetIds.Concat(profile.BackPresetIds ?? []).ToHashSet();
+        : profile.PresetIds.ToHashSet();
 
     private IEnumerable<Preset> ShownPresets()
     {

@@ -131,7 +131,7 @@ public sealed class TriggerGesture
             : ModifierKeys.Ctrl | ModifierKeys.Alt;
         return
         [
-            new() { Kind = TriggerKind.Click, Modifiers = ModifierKeys.Ctrl, Button = TriggerMouseButton.Right },
+            new() { Kind = TriggerKind.Click, Modifiers = ModifierKeys.Alt, Button = TriggerMouseButton.Right },
             new() { Kind = TriggerKind.Click, Modifiers = ModifierKeys.Ctrl, Button = TriggerMouseButton.Left },
             new() { Kind = TriggerKind.Drag, Modifiers = dragModifier, Button = TriggerMouseButton.Left },
             new() { Kind = TriggerKind.KeyChord, Modifiers = ModifierKeys.Ctrl | ModifierKeys.Alt, Button = TriggerMouseButton.None, Key = "Space" },

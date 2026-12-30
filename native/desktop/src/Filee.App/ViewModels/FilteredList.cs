@@ -35,11 +35,8 @@ public sealed class FilteredList<T> : ObservableCollection<T> where T : class
         }
     }
 
-    public Func<T, bool>? Filter { get; set; }
-
     public bool Matches(T item) =>
-        (Filter?.Invoke(item) ?? true) && (
-        _query.Length == 0 || _texts(item).Any(text => text?.Contains(_query, StringComparison.CurrentCultureIgnoreCase) == true));
+        _query.Length == 0 || _texts(item).Any(text => text?.Contains(_query, StringComparison.CurrentCultureIgnoreCase) == true);
 
     /// <summary>Brings the list in line with the source and the query (also after an item's text changed).</summary>
     public void Refresh()

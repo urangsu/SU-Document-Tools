@@ -503,9 +503,22 @@ public sealed class AppSettings
         var location = preset.Output.Location == OutputLocation.Default;
         var dates = KeepFileDates && !preset.Output.KeepDates;
         var zip = ZipGeoResults && !preset.Output.ZipResult && Formats.FormatRegistry.FindById(preset.TargetFormat)?.Category == Formats.FormatCategory.Geo;
-        if (!location && !dates && !zip)
-            return preset;
         var copy = preset.Clone();
+        if (!preset.IsCopyToFolder && !preset.IsTool && !preset.IsGroup)
+        {
+            copy.Output.FileNamePattern = copy.Output.FileNamePattern switch
+            {
+                "{name}_merged" => "{name}_병합",
+                "{name}_compressed" => "{name}_압축",
+                "{name}" when preset.Id == "pdf-split" => "{name}_분할",
+                "{name}" => "{name}_변환",
+                var pattern => pattern
+            };
+            if (preset.Id == "pdf-split") copy.Output.Location = OutputLocation.SameFolder;
+            copy.Output.Conflict = ConflictPolicy.Rename;
+            copy.Output.ReplaceOriginal = false;
+            copy.Output.TrashOriginalAfterConvert = false;
+        }
         if (location)
         {
             copy.Output.Location = DefaultOutput.Location == OutputLocation.Default ? OutputLocation.SameFolder : DefaultOutput.Location;
@@ -555,7 +568,7 @@ public sealed class WindowBounds
 public sealed class DefaultOutputSettings
 {
     /// <summary><see cref="OutputLocation.SameFolder"/>, <see cref="OutputLocation.Subfolder"/> or <see cref="OutputLocation.CustomFolder"/>.</summary>
-    public OutputLocation Location { get; set; } = OutputLocation.Subfolder;
+    public OutputLocation Location { get; set; } = OutputLocation.SameFolder;
 
     public string SubfolderName { get; set; } = "SU 결과";
 

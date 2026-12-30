@@ -33,6 +33,7 @@ logs/
 *.db
 *.sqlite*
 
+/.tools/
 /Filee/
 /native/smoke/bin/
 /native/smoke/obj/

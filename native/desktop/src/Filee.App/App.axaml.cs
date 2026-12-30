@@ -43,7 +43,7 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            try { await PortableFirstStart.RunAsync(); }
+            try { if (!OperatingSystem.IsWindows()) await PortableFirstStart.RunAsync(); }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 Program.Log.LogError(ex, "Portable first-start preparation failed");
@@ -206,41 +206,31 @@ public partial class App : Application
         {
             if (_selectionPending || store.Settings.Paused)
                 return;
-            var ctrl = e.Gesture?.Modifiers == Filee.Core.Settings.ModifierKeys.Ctrl;
+            var officeClick = e.Gesture?.Modifiers == Filee.Core.Settings.ModifierKeys.Ctrl ||
+                (e.Gesture?.Button == TriggerMouseButton.Right && e.Gesture.Modifiers == Filee.Core.Settings.ModifierKeys.Alt);
             _selectionPending = true;
             try
             {
-                var files = ctrl && OperatingSystem.IsWindows()
-                    ? await Filee.Platform.Windows.WindowsPlatformServices.FilesAtClickAsync(e.X, e.Y,
-                        preserveSelection: e.Gesture?.Button == Filee.Core.Settings.TriggerMouseButton.Right)
+                var files = officeClick && OperatingSystem.IsWindows()
+                    ? await Filee.Platform.Windows.WindowsPlatformServices.FilesAtClickAsync(e.X, e.Y, e.Gesture?.Button == TriggerMouseButton.Right)
                     : platform.IsFileManagerAt(e.X, e.Y)
                         ? (OperatingSystem.IsMacOS() ? await Task.Run(platform.GetFileManagerSelection) : platform.GetFileManagerSelection())
                         : (IReadOnlyList<string>)[];
-                if (files.Count == 0 && ctrl)
+                if (officeClick)
                 {
-                    var windows = AppHost.Get<WindowService>();
-                    windows.ShowMain("home");
-                    if (windows.Main is not { } owner)
-                        return;
-                    var picked = await owner.StorageProvider.OpenFilePickerAsync(
-                        new FilePickerOpenOptions { Title = "작업할 파일 선택", AllowMultiple = true });
-                    files = picked.Select(f => f.TryGetLocalPath()).OfType<string>().Where(File.Exists).ToArray();
-                    if (files.Count == 0)
-                        return;
+                    radial.ShowForOfficeClick(e.X, e.Y, files);
+                    return;
                 }
                 if (files.Count > 0)
-                {
-                    radial.ShowForFiles(e.X, e.Y, files, backFace: OpensBack(e));
-                }
+                    radial.ShowForFiles(e.X, e.Y, files);
                 else
-                {
                     radial.ShowForConnect(e.X, e.Y);
-                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 log.LogWarning(ex, "Could not check file manager selection on click");
-                if (!ctrl) radial.ShowForConnect(e.X, e.Y);
+                if (officeClick) radial.ShowForOfficeClick(e.X, e.Y, []);
+                else radial.ShowForConnect(e.X, e.Y);
             }
             finally { _selectionPending = false; }
         };
@@ -273,7 +263,7 @@ public partial class App : Application
 
         AppHost.Get<TrayService>().Create(this);
         AppHost.Get<WindowService>().EnsureToast();
-        AppHost.Get<ConversionService>().FeedbackDue += (_, _) => AppHost.Get<WindowService>().ShowFeedbackNotice();
+
         AppHost.Get<ConversionService>().AskArchivePassword = AppHost.Get<WindowService>().AskArchivePasswordAsync;
         AppHost.Get<WatchFolderService>().Start();
         // Originals of files from a browser that a crash kept from being deleted ("Save only the converted file").
@@ -312,10 +302,6 @@ public partial class App : Application
         // Before HandleCommandLine marks the first run complete: a fresh install gets no slides (an update by the
         // installer does, even when its settings are gone). Without the main window (sign-in, the Explorer menu) they
         // wait until the user opens Filee, unless the installer asked for them.
-        AppHost.Get<WhatsNewService>().CheckAtStartup(
-            background: Program.Options.Background && !Program.Options.ShowSettings && !Program.Options.WhatsNew
-                        || Program.Options.ConvertFiles.Count > 0,
-            updated: Program.Options.WhatsNew, updatedFrom: Program.Options.UpdatedFrom);
         HandleCommandLine(Program.Options, firstLaunch: true);
         if (OperatingSystem.IsMacOS())
             this.TryGetFeature<IActivatableLifetime>()?.Activated += (_, e) =>
@@ -330,7 +316,7 @@ public partial class App : Application
                             log.LogWarning("Could not restore the macOS Dock visibility policy after reopening Filee");
                     });
             };
-        WatchForUpdates(store);
+        // SU Docs is updated through the offline package only.
         // Started to the tray (at sign-in): no job or window would ask for a trim, however long Filee waits there (#957).
         if (AppHost.Get<WindowService>().Main is null)
             AppHost.Get<MemoryTrimmer>().Request();
@@ -623,22 +609,11 @@ public partial class App : Application
 
         var store = AppHost.Get<UserDataStore>();
         ApplyInstallerChoices(options, store);
-        if (!options.Background || options.ShowSettings || !firstLaunch)
+        if (options.EditToolbar)
+            AppHost.Get<WindowService>().ShowMain("toolbar");
+        else if (!options.Background || options.ShowSettings || !firstLaunch)
             AppHost.Get<WindowService>().ShowMain(store.Settings.FirstRunCompleted ? null : "home");
 
-        if (options.InstallEngines is { } engines)
-        {
-            // Picked on the installer's engine page: download them now. Picking none answers the first-run question.
-            if (engines.Count > 0)
-                AppHost.Get<WindowService>().ShowEngineSetup(engines);
-        }
-        else if (!store.Settings.FirstRunCompleted)
-        {
-            // The installer only contains the small engines: offer the large ones on first run (portable zip, or an
-            // installation that skipped the engine page).
-            if (AppHost.Get<EngineDownloadService>().Packages.Any(p => !p.IsInstalled))
-                AppHost.Get<WindowService>().ShowEngineSetup();
-        }
         if (!store.Settings.FirstRunCompleted)
         {
             store.Settings.FirstRunCompleted = true;

@@ -39,7 +39,7 @@ public sealed partial class NavItem(string key, string titleKey, string iconKey,
     /// <summary>The tooltip: the title while collapsed (no text is shown then), else none.</summary>
     public string? Tip => Collapsed ? Title : null;
 
-    public void Refresh(ILocalizer loc) => Title = loc[TitleKey];
+    public void Refresh(ILocalizer loc) => Title = Key == "ocr" ? "OCR" : loc[TitleKey];
 }
 
 /// <summary>
@@ -82,15 +82,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Items =
         [
             new("home", "nav.home", "Icon.Home", typeof(HomePageViewModel)),
+            new("ocr", "OCR", "Icon.Search", typeof(OcrPageViewModel)),
             new("general", "nav.general", "Icon.Settings", typeof(GeneralPageViewModel)),
             new("triggers", "nav.triggers", "Icon.Keyboard", typeof(TriggersPageViewModel)),
             new("toolbar", "nav.toolbar", "Icon.Donut", typeof(ToolbarPageViewModel)),
             new("presets", "nav.presets", "Icon.Tune", typeof(PresetsPageViewModel)),
-            new("fields", "nav.fields", "Icon.Shapes", typeof(FieldsPageViewModel)),
-            new("watch", "nav.watch", "Icon.Folder", typeof(WatchFoldersPageViewModel)),
             new("theme", "nav.theme", "Icon.Palette", typeof(ThemePageViewModel)),
-            // Hidden by the administrator policy that turns AI off (#1592): nothing can be downloaded or set up there.
-            .. AiPolicy.DisablesAi ? Array.Empty<NavItem>() : [new NavItem("engines", "nav.engines", "Icon.Engine", typeof(EnginesPageViewModel))],
             new("about", "nav.about", "Icon.Info", typeof(AboutPageViewModel)),
         ];
         foreach (var item in Items)

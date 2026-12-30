@@ -54,8 +54,14 @@ public static class BuiltInData
     /// <summary>Creates the default preset list.</summary>
     public static List<Preset> CreatePresets() =>
     [
+        new() { Id = "su-docs", Name = "문서 변환", TargetFormat = Preset.GroupTarget, Kind = PresetKind.Group,
+            SubPresetIds = ["to-docx", "to-xlsx", "pdf-slides", "to-hwpx", "to-txt"] },
+        new() { Id = "su-images", Name = "이미지 변환", TargetFormat = Preset.GroupTarget, Kind = PresetKind.Group,
+            SubPresetIds = ["to-jpg", "to-png", "to-webp", "to-tiff"] },
+        new() { Id = "su-adjust", Name = "이미지 편집", TargetFormat = Preset.GroupTarget, Kind = PresetKind.Group,
+            SubPresetIds = ["tool-crop", "rotate", "compress-image", "half-size", "tool-upscale"] },
         new() { Id = "su-read", Name = "OCR", TargetFormat = Preset.GroupTarget, Kind = PresetKind.Group,
-            SubPresetIds = ["su-ocr", "su-txt", "su-excel", "su-search", "su-invoice"] },
+            SubPresetIds = ["su-ocr", "su-txt", "su-excel", "su-search", "su-invoice", "su-instant"] },
         new() { Id = "su-pdf", Name = "PDF", TargetFormat = Preset.GroupTarget, Kind = PresetKind.Group,
             SubPresetIds = ["merge-pdf", "to-png", "pdf-split", "tool-pdf-pages", "pdf-rotate-left", "pdf-rotate-right"] },
         new() { Id = "su-merge", Name = "병합", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
@@ -64,6 +70,8 @@ public static class BuiltInData
         new() { Id = "su-edit", Name = "회전·편집", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
         new() { Id = "su-search", Name = "검색 PDF", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
         new() { Id = "su-invoice", Name = "세금계산서", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
+        new() { Id = "su-files", Name = "파일 관리", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
+        new() { Id = "su-instant", Name = "즉석 OCR", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
         new() { Id = "su-ocr", Name = "미리보기", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
         new() { Id = "su-excel", Name = "SU Excel", TargetFormat = SameAsSource, Kind = PresetKind.Tool },
         new() { Id = "su-txt", Name = "SU TXT", TargetFormat = SameAsSource, Kind = PresetKind.Tool },

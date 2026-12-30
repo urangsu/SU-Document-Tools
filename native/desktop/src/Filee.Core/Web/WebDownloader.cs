@@ -100,7 +100,7 @@ public sealed class WebDownloader : IDisposable
     public async Task<string> DownloadAsync(Uri url, string folder, string? suggestedName, bool allowLocalNetwork,
         IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
     {
-        if (!IsWebAddress(url))
+        if (OperatingSystem.IsWindows() || !IsWebAddress(url))
             throw new ConversionRefusedException("error.web_download_failed", url.Scheme);
 
         using var response = await GetFollowingRedirectsAsync(url, allowLocalNetwork, cancellationToken);

@@ -40,6 +40,8 @@
       <Button DockPanel.Dock="Right" Classes="ghost" Content="문서 도구 ▾" VerticalAlignment="Center">
         <Button.Flyout>
           <MenuFlyout>
+            <MenuItem Header="파일 관리" Tag="su-files" Click="OnSu" />
+            <MenuItem Header="즉석 OCR" Tag="su-instant" Click="OnSu" />
             <MenuItem Header="전체 · 부분 OCR" Tag="su-ocr" Click="OnSu" />
             <MenuItem Header="TXT 내보내기" Tag="su-txt" Click="OnSu" />
             <MenuItem Header="Excel 내보내기" Tag="su-excel" Click="OnSu" />
@@ -88,7 +90,7 @@
         </Border>
         <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{DynamicResource home.drop_title}" />
         <TextBlock Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460"
-                   Text="{Binding DropHint}" />
+                   Text="{DynamicResource home.drop_select}" ToolTip.Tip="{Binding DropHint}" />
       </StackPanel>
     </Border>
 

@@ -161,6 +161,9 @@ public sealed class UserDataStore
         var libraryChanged = File.Exists(ProfilesPath) && SettingsMigrations.ApplyToLibrary(schema, Presets, Profiles);
         EnsureConsistency();
 
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "su.office")))
+            OfficeDefaults.Apply(this, !File.Exists(ProfilesPath));
+
         // Persist upgrades right away so they run once, even if the user never changes a setting.
         if (schema < AppSettings.CurrentSchemaVersion && File.Exists(SettingsPath))
             Write(SettingsPath, Settings, FileeJsonContext.Default.AppSettings);
@@ -346,6 +349,7 @@ public sealed class UserDataStore
     {
         Presets = BuiltInData.CreatePresets();
         Profiles = BuiltInData.CreateProfiles();
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "su.office"))) OfficeDefaults.Apply(this, true);
         SaveLibrary();
     }
 
@@ -373,6 +377,7 @@ public sealed class UserDataStore
         if (!CanResetProfile(profile))
             return false;
         var builtIn = BuiltInData.CreateProfiles().Single(p => p.Id == profile.Id);
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "su.office"))) OfficeDefaults.Reset(builtIn);
         RestoreBuiltInPresets([.. builtIn.PresetIds, .. builtIn.BackPresetIds ?? []]);
 
         // Extensions checked on a mixed-selection profile only limit that profile; they don't claim files.

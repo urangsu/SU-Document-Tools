@@ -2,14 +2,15 @@ namespace Filee.Core.Platform;
 
 public static class ClickTarget
 {
-    // Only keep a batch if Explorer confirms the hit belongs to the selected files.
-    public static IReadOnlyList<string> Verify(string? label, IReadOnlyList<string> paths, int reported)
+    // Explorer may hide extensions. Keep a group only when UI Automation confirmed the hit was selected.
+    public static IReadOnlyList<string> Verify(string? label, IReadOnlyList<string> paths, int reported, bool keptSelection = false)
     {
-        if (reported != paths.Count || paths.Count == 0 || string.IsNullOrWhiteSpace(label)
-            || paths.Any(path => !File.Exists(path)))
+        if (reported != paths.Count || (!keptSelection && reported != 1) ||
+            string.IsNullOrWhiteSpace(label) || !paths.All(File.Exists))
             return [];
-        return paths.Any(path => Path.GetFileName(path).Equals(label, StringComparison.OrdinalIgnoreCase)
-            || Path.GetFileNameWithoutExtension(path).Equals(label, StringComparison.OrdinalIgnoreCase))
+        return paths.Any(path =>
+            Path.GetFileName(path).Equals(label, StringComparison.OrdinalIgnoreCase) ||
+            Path.GetFileNameWithoutExtension(path).Equals(label, StringComparison.OrdinalIgnoreCase))
             ? paths : [];
     }
 }

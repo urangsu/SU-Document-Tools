@@ -155,6 +155,39 @@ public sealed partial class RadialViewModel(UserDataStore store, ILocalizer loc,
     public bool HasFiles => Files.Count > 0;
     public bool IsConnectMode { get; private set; }
 
+    // A click without a verified item must never reuse the last Explorer selection.
+    public void LoadQuickActions()
+    {
+        ++_loads;
+        _example = null;
+        IsClickMode = true;
+        IsConnectMode = false;
+        Files = [];
+        CenterNotice = null;
+        DonutOpacity = 1;
+        HitBackground = "Transparent";
+        ApplyAppearance();
+        LabelScale = 1;
+        DefaultShow = LabelShow.Auto;
+        Preset[] actions = [
+            new() { Id = "su-instant", Name = "즉석 OCR" },
+            new() { Id = "su-paste", Name = "이미지 OCR" },
+            new() { Id = "su-home", Name = "문서 OCR" },
+            new() { Id = "su-pick", Name = "파일 선택" }
+        ];
+        var items = actions.Select(p => new DonutItem {
+            Id = p.Id, Label = p.Name, FullName = p.Name, IsEnabled = true,
+            IconKey = SliceIcons.For(p), Caption = p.Id switch {
+                "su-instant" => "영역 캡처", "su-paste" => "클립보드",
+                "su-home" => "PDF · 사진", _ => "변환 · 편집" }
+        }).ToList();
+        _front = new Face(actions, [[], [], [], []], items);
+        (_back, _backIds, _formats, _off) = (Face.Empty, [], [], new HashSet<string>());
+        ShowFace(false);
+        CenterTitle = "빠른 작업";
+        CenterSubtitle = loc["donut.close_hint"];
+    }
+
     public void LoadForConnect()
     {
         IsClickMode = true;
@@ -248,7 +281,7 @@ public sealed partial class RadialViewModel(UserDataStore store, ILocalizer loc,
         DefaultShow = profile?.LabelShow ?? LabelShow.Auto;
         // Both faces follow the same rule: a slice that can't convert these files is greyed out and says why.
         _front = BuildFace(profile?.PresetIds ?? [], formats, off);
-        (_back, _backIds, _formats, _off) = (null, [.. profile?.BackPresetIds ?? []], formats, off);
+        (_back, _backIds, _formats, _off) = (null, [], formats, off);
         var load = ++_loads;
         if (backFace)
         {
@@ -291,7 +324,7 @@ public sealed partial class RadialViewModel(UserDataStore store, ILocalizer loc,
         var off = TurnedOffBesides(store.Settings.TurnedOffFields, formats);
         _checked = formats.Count > 0;
         _front = BuildFace(profile.PresetIds, formats, off);
-        (_back, _backIds, _formats, _off) = (null, [.. profile.BackPresetIds ?? []], formats, off);
+        (_back, _backIds, _formats, _off) = (null, [], formats, off);
         var load = ++_loads;
         if (backFace)
             ShowFace(BackFace().Items.Count > 0); // asked for its back (a group held open there): shown, greyed or not

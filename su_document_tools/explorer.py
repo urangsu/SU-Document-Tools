@@ -75,8 +75,22 @@ def activation(path, *, companion=False):
     payload = (path+"\n").encode("utf-8")
     if len(payload)>131072:
         raise OSError("파일 수를 줄여서 다시 실행하세요.")
-    client.write(payload)
-    if client.bytesToWrite() and not client.waitForBytesWritten(2000):
+    # Windows named pipes can finish only after Qt dispatches the write event.
+    from PySide6.QtCore import QEventLoop, QTimer
+    loop = QEventLoop()
+    timeout = QTimer()
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(loop.quit)
+    client.errorOccurred.connect(loop.quit)
+    client.disconnected.connect(loop.quit)
+    client.bytesWritten.connect(lambda _: loop.quit() if not client.bytesToWrite() else None)
+    if client.write(payload) != len(payload):
+        raise OSError("선택한 파일을 전달하지 못했습니다.")
+    if client.bytesToWrite():
+        timeout.start(2000)
+        loop.exec(QEventLoop.ExcludeUserInputEvents)
+        timeout.stop()
+    if client.bytesToWrite() or client.error() != QLocalSocket.UnknownSocketError:
         raise OSError("선택한 파일을 전달하지 못했습니다.")
     client.disconnectFromServer()
     return None

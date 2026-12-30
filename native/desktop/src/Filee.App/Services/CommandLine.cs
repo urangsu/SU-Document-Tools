@@ -48,7 +48,8 @@ public sealed record CommandLine(
     string? Language = null,
     bool WhatsNew = false,
     string? UpdatedFrom = null,
-    bool Clean = false)
+    bool Clean = false,
+    bool EditToolbar = false)
 {
     /// <summary>File name prefix of list files written by FileeExplorerMenu.dll (LIST_PREFIX there) into %TEMP%.</summary>
     public const string ListFilePrefix = "Filee-convert-";
@@ -57,6 +58,7 @@ public sealed record CommandLine(
     {
         var background = false;
         var settings = false;
+        var editToolbar = false;
         var files = new List<string>();
         string? listFile = null;
         var collecting = false;
@@ -109,6 +111,10 @@ public sealed record CommandLine(
                     whatsNew = true;
                     updatedFrom = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
                     break;
+                case "--edit-toolbar":
+                    editToolbar = true;
+                    settings = true;
+                    break;
                 case "--settings":
                     settings = true;
                     break;
@@ -129,7 +135,7 @@ public sealed record CommandLine(
                     break;
             }
         }
-        return new CommandLine(background, settings, files, listFile, quit, cleanup, engines, startWithWindows, contextMenu, language, whatsNew, updatedFrom, clean);
+        return new CommandLine(background, settings, files, listFile, quit, cleanup, engines, startWithWindows, contextMenu, language, whatsNew, updatedFrom, clean, editToolbar);
     }
 
     /// <summary>"--Name=Value" → ("--name", "Value"); "--name" → ("--name", null).</summary>

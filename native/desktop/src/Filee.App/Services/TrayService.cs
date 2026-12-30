@@ -32,23 +32,15 @@ public sealed class TrayService(UserDataStore store, ILocalizer loc, IPlatformSe
         _update = new NativeMenuItem();
         _update.Click += async (_, _) => await windows.StartUpdateAsync(updates);
 
+        var instant = new NativeMenuItem { Header = "즉석 OCR" };
+        instant.Click += (_, _) => windows.OpenSu("su-instant", []);
         _tray = new TrayIcon
         {
             // Set before the icon is attached: on macOS Avalonia passes the tooltip to native code, which can't take null.
             ToolTipText = platform.SupportsDockVisibility ? "" : "SU Docs",
-            Menu = new NativeMenu { Items = { _open, _pause, new NativeMenuItemSeparator(), _quit } },
+            Menu = new NativeMenu { Items = { _open, instant, _pause, new NativeMenuItemSeparator(), _quit } },
             IsVisible = store.Settings.ShowMenuBarIcon,
         };
-        if (OperatingSystem.IsWindows())
-        {
-            var capture = new NativeMenuItem("영역 캡처    Win + Shift + S");
-            capture.Click += async (_, _) => await LaunchCaptureAsync(false);
-            var picpick = new NativeMenuItem("PicPick 열기");
-            picpick.Click += async (_, _) => await LaunchCaptureAsync(true);
-            _tray.Menu!.Items.Insert(1, capture);
-            _tray.Menu.Items.Insert(2, picpick);
-            _tray.Menu.Items.Insert(3, new NativeMenuItemSeparator());
-        }
         ApplyIcon();
         _tray.Clicked += (_, _) => windows.ShowMain();
         TrayIcon.SetIcons(app, [_tray]);
@@ -61,34 +53,6 @@ public sealed class TrayService(UserDataStore store, ILocalizer loc, IPlatformSe
             if (UpdateTexts.Affects(e.PropertyName))
                 Refresh();
         };
-    }
-
-    private async Task LaunchCaptureAsync(bool picpick)
-    {
-        try
-        {
-            var target = "ms-screenclip:";
-            if (picpick)
-            {
-                var exe = new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86,
-                        Environment.SpecialFolder.LocalApplicationData }
-                    .Select(folder => Environment.GetFolderPath(folder)).Where(Path.IsPathFullyQualified)
-                    .SelectMany(dir => new[] { Path.Combine(dir, "PicPick", "picpick.exe"),
-                        Path.Combine(dir, "Programs", "PicPick", "picpick.exe") })
-                    .FirstOrDefault(File.Exists);
-                if (exe is null)
-                {
-                    await windows.MessageAsync(null, "PicPick을 기본 설치 폴더에서 찾지 못했습니다. Windows 영역 캡처는 트레이에서 바로 사용할 수 있습니다.");
-                    return;
-                }
-                target = exe;
-            }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-        {
-            await windows.MessageAsync(null, "캡처 도구를 열지 못했습니다. " + ex.Message);
-        }
     }
 
     private void Refresh()

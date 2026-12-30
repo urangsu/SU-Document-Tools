@@ -20,6 +20,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Threading;
+using Avalonia.Platform.Storage;
 using Filee.App.Controls;
 using Filee.App.Services.Triggers;
 using Filee.App.ViewModels;
@@ -185,7 +186,48 @@ public sealed class RadialController(
         Opened?.Invoke(this, EventArgs.Empty);
     }
 
-    public void ShowForConnect(int x, int y)
+    private PixelPoint _quickOrigin;
+    private bool _picking;
+
+    public void ShowForOfficeClick(int x, int y, IReadOnlyList<string> files)
+    {
+        if (_picking) return;
+        log.LogInformation("Office click: donut for {Count} verified item(s)", files.Count);
+        if (files.Count > 0)
+            ShowForFiles(x, y, files);
+        else
+        {
+            _quickOrigin = new PixelPoint(x,y);
+            ShowForConnect(x, y, quick: true);
+        }
+    }
+
+    private async Task PickForDonutAsync()
+    {
+        if (_window is not { } owner || _picking) return;
+        var origin = _quickOrigin;
+        _picking = true;
+        _editing = true;
+        IReadOnlyList<string> files = [];
+        try
+        {
+            var picked = await owner.StorageProvider.OpenFilePickerAsync(
+                new FilePickerOpenOptions { Title = "작업할 파일 선택", AllowMultiple = true });
+            files = picked.Select(f => f.TryGetLocalPath()).OfType<string>().Where(File.Exists).ToArray();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            log.LogWarning(ex, "Could not pick files for the donut");
+        }
+        finally
+        {
+            _editing = _picking = false;
+            Close(animate: false);
+        }
+        if (files.Count > 0) ShowForFiles(origin.X, origin.Y, files);
+    }
+
+    public void ShowForConnect(int x, int y, bool quick = false)
     {
         ReleaseProgressToToast();
         _grace.Cancel();
@@ -194,7 +236,8 @@ public sealed class RadialController(
         var window = EnsureWindow();
         _dropped = false;
         _converted = false;
-        viewModel.LoadForConnect();
+        if (quick) viewModel.LoadQuickActions();
+        else viewModel.LoadForConnect();
         viewModel.FitToThisDonut();
         window.DonutControl.AllowContextEdit = false;
         window.DonutControl.PlayOpenAnimation();
@@ -427,7 +470,21 @@ public sealed class RadialController(
     /// </summary>
     private void Convert(int index, int sub, IReadOnlyList<string> files, WebDrop? web = null)
     {
-        if (viewModel.IsConnectMode || viewModel.PresetAt(index, sub)?.Id == "preset.filee_connect")
+        var action = viewModel.PresetAt(index, sub)?.Id;
+        if (files.Count == 0 && action == "su-pick")
+        {
+            _ = PickForDonutAsync();
+            return;
+        }
+        if (action is "su-instant" or "su-paste" or "su-home")
+        {
+            web?.Dispose();
+            KeepKeyboard();
+            Close(animate: false);
+            windows.OpenSu(action, []);
+            return;
+        }
+        if (viewModel.IsConnectMode || action == "preset.filee_connect")
         {
             KeepKeyboard();
             Close(animate: false);

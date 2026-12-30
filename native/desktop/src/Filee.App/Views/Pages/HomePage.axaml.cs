@@ -149,7 +149,7 @@ public partial class HomePage : UserControl
         if (sender is MenuItem { Tag: string task } && ViewModel is { } vm)
         {
             var index = vm.Queue.ToList().FindIndex(card => card.IsSelected);
-            AppHost.Get<WindowService>().OpenSu(task, index >= 0 ? [vm.QueuedPaths[index]] : vm.QueuedPaths.ToList());
+            AppHost.Get<WindowService>().OpenSu(task, task == "su-instant" ? [] : index >= 0 ? [vm.QueuedPaths[index]] : vm.QueuedPaths.ToList());
         }
     }
 

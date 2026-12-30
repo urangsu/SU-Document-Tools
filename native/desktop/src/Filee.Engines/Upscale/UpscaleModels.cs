@@ -34,12 +34,12 @@ public sealed record UpscaleModel(
 
 public static class UpscaleModels
 {
-    public const string Default = "4x_NMKD-Superscale-SP_178000_G";
+    public const string Default = "RealESRGAN_General_x4_v3";
 
     private static readonly (IReadOnlyList<UpscaleModel> All, IReadOnlyDictionary<string, EngineComponent> Components) List = Load();
 
     /// <summary>Every curated model offered.</summary>
-    public static IReadOnlyList<UpscaleModel> All => List.All;
+    public static IReadOnlyList<UpscaleModel> All => List.All.Where(m => m.Id == Default).ToList();
 
     /// <summary>The downloads, for <see cref="EngineInstaller"/> (param and bin per model).</summary>
     internal static IReadOnlyDictionary<string, EngineComponent> Components => List.Components;

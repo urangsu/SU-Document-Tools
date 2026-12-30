@@ -134,7 +134,7 @@ public sealed class PresetAvailability
     private PresetJudgement Evaluate(Preset preset, IReadOnlyList<FileFormat> formats,
         Func<RoutePlanner> installedPlanner, Func<Func<RoutePlanner, bool>, EnginePackageState?> packageEnabling)
     {
-        if (preset.Id is "su-ocr" or "su-txt" or "su-excel" or "su-ecm" or "su-search" or "su-invoice" or "su-merge" or "su-render" or "su-split" or "su-edit")
+        if (preset.Id is "su-instant" or "su-files" or "su-ocr" or "su-txt" or "su-excel" or "su-ecm" or "su-search" or "su-invoice" or "su-merge" or "su-render" or "su-split" or "su-edit")
             return new(PresetUse.Usable, null);
         if (preset.IsCopyToFolder)
             return new(PresetUse.Usable, null);
